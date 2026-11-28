@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-21T15:16:13.331Z",
+  "generated_at": "2026-11-28T16:07:21.950Z",
   "config_file": "config/forex.yaml",
   "summary": {
     "total": 213,
@@ -13576,7 +13576,7 @@
         ],
         "description": "Dow Jones Industrial Average Cash",
         "exchange": "FXCM",
-        "pricescale": 100,
+        "pricescale": 10,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1800-1700|1800-1645:6",
