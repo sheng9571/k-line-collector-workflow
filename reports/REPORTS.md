@@ -1,7 +1,7 @@
 # K-line Audit Reports
 
-Last updated: 2026-11-29T14:58:24Z
+Last updated: 2026-12-06T15:09:02Z
 
 | Market | Source | Symbols | Coverage | Issues | Storage | Details |
 |--------|--------|---------|----------|--------|---------|---------|
-| Crypto | Binance | 28 | 95.2% | 336 | 2.92 GB | [→](crypto/REPORTS.md) |
+| Crypto | Binance | 28 | 95.01% | 335 | 2.92 GB | [→](crypto/REPORTS.md) |
