@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T23:01:52.912Z",
+  "generated_at": "2026-12-19T13:05:52.524Z",
   "config_file": "config/forex.yaml",
   "summary": {
     "total": 213,
@@ -3073,7 +3073,7 @@
         ],
         "description": "US Dollar vs. Swedish Krona",
         "exchange": "FXCM",
-        "pricescale": 100000,
+        "pricescale": 10000,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1700-1700",
@@ -6391,7 +6391,7 @@
         ],
         "description": "Euro vs. Swedish Krona",
         "exchange": "FXCM",
-        "pricescale": 100000,
+        "pricescale": 10000,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1700-1700",
@@ -13576,7 +13576,7 @@
         ],
         "description": "Dow Jones Industrial Average Cash",
         "exchange": "FXCM",
-        "pricescale": 100,
+        "pricescale": 10,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1800-1700|1800-1645:6",
