@@ -79,7 +79,9 @@ jobs:
             ${{ env.CACHE_KEY_PREFIX }}-
 
       - name: Copy state into container mount
-        run: mkdir -p /tmp/ctrader-state /tmp/ctrader-output
+        run: |
+          mkdir -p /tmp/ctrader-state /tmp/ctrader-output
+          chmod 777 /tmp/ctrader-state /tmp/ctrader-output
 
       - name: Run backfill
         run: |

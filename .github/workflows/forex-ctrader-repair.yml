@@ -49,6 +49,7 @@ jobs:
         run: |
           BROKER="${{ inputs.broker || 'all' }}"
           mkdir -p /tmp/ctrader-output
+          chmod 777 /tmp/ctrader-output
 
           ARGS="--mode repair --broker ${BROKER}"
           [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"

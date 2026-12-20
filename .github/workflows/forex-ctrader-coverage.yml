@@ -79,6 +79,7 @@ jobs:
       - name: Run coverage discovery
         run: |
           mkdir -p /tmp/ctrader-output /tmp/ctrader-state
+          chmod 777 /tmp/ctrader-output /tmp/ctrader-state
 
           ARGS="--mode coverage --broker ${{ inputs.broker }} --deadline-minutes 315"
           [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
