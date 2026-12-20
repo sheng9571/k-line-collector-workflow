@@ -172,6 +172,6 @@ Set `force_restart: true` to ignore existing state and start fresh.
 
 ## See Also
 
-- [.github/README.md](/.github/README.md) — Workflow technical details
-- [.github/AGENTS.md](/.github/AGENTS.md) — Agent & maintainer guide
+- [.github/README.md](/.github/README.md) — Workflow summary and schedule
+- [.github/AGENTS.md](/.github/AGENTS.md) — Detailed technical reference for AI agents and maintainers
 - [reports/REPORTS.md](/reports/REPORTS.md) — Latest audit results

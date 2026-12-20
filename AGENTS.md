@@ -20,6 +20,15 @@ The workflows orchestrate Docker containers that contain the actual collection l
 k-line-collector-workflow/
 ├── .github/
 │   ├── workflows/              # 9 workflow YAML files
+│   │   ├── crypto-audit.yml
+│   │   ├── crypto-backfill.yml
+│   │   ├── crypto-daily.yml
+│   │   ├── crypto-repair.yml
+│   │   ├── forex-kline-collection.yml
+│   │   ├── forex-poc.yml
+│   │   ├── forex-symbol-update.yml
+│   │   ├── tv-fx-kline-collection.yml
+│   │   └── tv-symbol-check-forex.yml
 │   ├── README.md               # Workflow summary and schedule
 │   ├── AGENTS.md               # Detailed workflow documentation
 │   └── CLAUDE.md               # Points to AGENTS.md
@@ -34,7 +43,7 @@ k-line-collector-workflow/
 │           └── tv.json
 ├── scripts/
 │   └── generate_symbol_summary.py
-├── README.md                   # This file (user-facing)
+├── README.md                   # User-facing overview (this file's sibling)
 ├── AGENTS.md                   # This file (agent/maintainer guide)
 └── CLAUDE.md                   # Points to AGENTS.md
 ```
@@ -48,9 +57,9 @@ k-line-collector-workflow/
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
 | `crypto-daily.yml` | Cron UTC 02:04 | cancel-in-progress | Daily incremental collection |
-| `crypto-backfill.yml` | Manual | no cancel | Historical backfill (10 batches) |
-| `crypto-audit.yml` | Cron Sun UTC 06:00 | cancel-in-progress | Gap detection + auto-repair |
-| `crypto-repair.yml` | Manual / workflow_call | cancel-in-progress | Fill gaps via REST API |
+| `crypto-backfill.yml` | Manual | no cancel | Historical backfill (10 parallel batches) |
+| `crypto-audit.yml` | Cron Sun UTC 06:00 | cancel-in-progress | Gap detection + auto-repair trigger |
+| `crypto-repair.yml` | Manual / workflow_call | cancel-in-progress | Fill gaps via Binance REST API |
 
 **Data flow:**
 ```
@@ -65,9 +74,9 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
-| `forex-kline-collection.yml` | Cron Mon-Fri UTC 21:00 | per broker/mode | MT5 collection |
-| `forex-symbol-update.yml` | Manual | none | Update symbol metadata |
-| `forex-poc.yml` | Manual | none | Interactive debugging |
+| `forex-kline-collection.yml` | Cron Mon-Fri UTC 21:00 | per broker/mode | MT5 K-line collection |
+| `forex-symbol-update.yml` | Manual | none | Update symbol metadata, create PR |
+| `forex-poc.yml` | Manual | none | Interactive MT5 debugging via noVNC |
 
 **Data flow:**
 ```
@@ -80,14 +89,14 @@ MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 - `forex-backfill-state-manually` — Manual single-symbol state
 
 **Continuation mechanism:**
-When approaching GitHub's 6-hour limit, the collector sets `needs_more=true` in output, triggering a new workflow run with the same parameters.
+When approaching GitHub's 6-hour limit, the collector sets `needs_more=true` in output, triggering a new workflow run with the same parameters after a 30-second delay.
 
 ### 3.3 TradingView Workflows
 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
-| `tv-fx-kline-collection.yml` | Manual | no cancel | TV forex collection |
-| `tv-symbol-check-forex.yml` | Cron Sat UTC 07:00 | no cancel | Validate symbols |
+| `tv-fx-kline-collection.yml` | Manual | no cancel | TV forex K-line collection |
+| `tv-symbol-check-forex.yml` | Cron Sat UTC 07:00 | no cancel | Validate symbols, create PR |
 
 **Data flow:**
 ```
@@ -114,18 +123,18 @@ Images are built from the private `k-line-collector` repository and pushed to Gi
 |--------|-----------|---------|
 | `GHCR_PAT` | All | Container registry access |
 | `K_LINE_COLLECTOR_PAT` | All | Private repo clone |
-| `HF_TOKEN_CRYPTO` | Crypto | HuggingFace write (crypto) |
-| `HF_REPO_CRYPTO` | Crypto | HuggingFace repo ID |
-| `HF_TOKEN_FOREX` | Forex | HuggingFace write (forex) |
-| `HF_REPO_FOREX` | Forex | HuggingFace repo ID |
-| `SOPS_AGE_KEY` | Forex | Decrypt MT5 credentials |
+| `HF_TOKEN_CRYPTO` | Crypto | HuggingFace write token (crypto) |
+| `HF_REPO_CRYPTO` | Crypto | HuggingFace repo ID (crypto) |
+| `HF_TOKEN_FOREX` | Forex | HuggingFace write token (forex) |
+| `HF_REPO_FOREX` | Forex, TV | HuggingFace repo ID (forex) |
+| `SOPS_AGE_KEY` | Forex | Age key for SOPS credential decryption |
 | `TV_SESSION` | TV | TradingView session cookie |
-| `TV_SIGNATURE` | TV | TradingView signature |
+| `TV_SIGNATURE` | TV | TradingView signature cookie |
 | `TURSO_DATABASE_URL` | TV | Turso database URL |
 | `TURSO_AUTH_TOKEN` | TV | Turso auth token |
-| `OTS_USERNAME` | Forex, TV | OneTimeSecret API |
-| `OTS_API_KEY` | Forex, TV | OneTimeSecret API |
-| `OTS_PASSPHRASE` | Forex, TV | OTS passphrase |
+| `OTS_USERNAME` | Forex, TV | OneTimeSecret API username |
+| `OTS_API_KEY` | Forex, TV | OneTimeSecret API key |
+| `OTS_PASSPHRASE` | Forex, TV | Passphrase for OTS secrets |
 
 ---
 
@@ -250,6 +259,8 @@ workflow_dispatch (crypto-repair):
 | TV timeout | Rate limiting | Increase request delay |
 | Cache restore fail | Key mismatch | Use `force_restart: true` |
 | HF upload fail | Token expired | Regenerate `HF_TOKEN_*` |
+| Cloudflare tunnel fail | cloudflared startup issue | Check `/tmp/cloudflared.log` |
+| OTS secret fail | Invalid credentials | Check `OTS_USERNAME`, `OTS_API_KEY` |
 
 ### Viewing logs
 
@@ -282,13 +293,39 @@ docker run -it --rm \
 4. Create `reports/{market}/` directory
 5. Update root README.md
 
-### Workflow template
+---
 
-See [.github/AGENTS.md](/.github/AGENTS.md) §7 for complete template.
+## 10. Budget and Limits
+
+### GitHub Actions Free Tier
+
+- 2000 minutes/month for public repos
+- 6-hour max job duration
+- 500 MB cache per repo
+
+### Monthly Estimate
+
+| Workflow | Frequency | Est. per run | Monthly |
+|----------|-----------|--------------|---------|
+| crypto-daily | 30x | ~30 min | ~900 min |
+| crypto-audit | 4x | ~60 min | ~240 min |
+| crypto-repair | 4x | ~10 min | ~40 min |
+| forex-kline-collection | 20x | ~60 min | ~1200 min |
+| tv-symbol-check-forex | 4x | ~15 min | ~60 min |
+
+**Total:** ~2440 min/month (may exceed free tier when forex is active)
+
+### Optimization Tips
+
+1. Use `--deadline-minutes` to avoid 6-hour timeout
+2. Clean old caches aggressively (each run creates new cache)
+3. Use continuation runs for long backfills
+4. Run backfills in parallel batches
+5. Free disk space at start of heavy workflows
 
 ---
 
-## 10. References
+## 11. References
 
 - [.github/README.md](/.github/README.md) — Workflow summary table
 - [.github/AGENTS.md](/.github/AGENTS.md) — Detailed workflow documentation

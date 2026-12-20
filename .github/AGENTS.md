@@ -1,4 +1,4 @@
-# k-line-collector-workflow — Agent & Maintainer Guide
+# .github/workflows — Agent & Maintainer Guide
 
 ## 1. Architecture
 
@@ -7,27 +7,33 @@
 ```
 k-line-collector-workflow/          # Public repo (this repo)
 ├── .github/
-│   └── workflows/                  # GitHub Actions workflow definitions
-│       ├── crypto-audit.yml
-│       ├── crypto-backfill.yml
-│       ├── crypto-daily.yml
-│       ├── crypto-repair.yml
-│       ├── forex-kline-collection.yml
-│       ├── forex-poc.yml
-│       ├── forex-symbol-update.yml
-│       ├── tv-fx-kline-collection.yml
-│       └── tv-symbol-check-forex.yml
+│   ├── workflows/                  # 9 GitHub Actions workflow definitions
+│   │   ├── crypto-audit.yml
+│   │   ├── crypto-backfill.yml
+│   │   ├── crypto-daily.yml
+│   │   ├── crypto-repair.yml
+│   │   ├── forex-kline-collection.yml
+│   │   ├── forex-poc.yml
+│   │   ├── forex-symbol-update.yml
+│   │   ├── tv-fx-kline-collection.yml
+│   │   └── tv-symbol-check-forex.yml
+│   ├── README.md                   # Workflow summary table
+│   ├── AGENTS.md                   # This file (detailed reference)
+│   └── CLAUDE.md                   # Points to AGENTS.md
 ├── reports/
-│   ├── crypto/                     # Crypto audit reports
-│   │   └── audit.json
+│   ├── REPORTS.md                  # Audit summary
+│   ├── crypto/
+│   │   └── audit.json              # Crypto gap audit results
 │   └── forex/
-│       └── symbols/                # Forex symbol metadata
+│       └── symbols/                # Broker symbol metadata
 │           ├── pepperstone.json
 │           ├── capitalcom.json
 │           └── tv.json
 ├── scripts/
 │   └── generate_symbol_summary.py  # TV symbol check report generator
-└── README.md
+├── README.md                       # User-facing overview
+├── AGENTS.md                       # Root agent guide
+└── CLAUDE.md                       # Points to AGENTS.md
 
 k-line-collector/                   # Private repo (source code)
 ├── common/                         # Shared utilities
@@ -44,11 +50,11 @@ k-line-collector/                   # Private repo (source code)
 
 ### Docker Images
 
-| Image | Base | Purpose |
-|-------|------|---------|
-| `ghcr.io/{owner}/k-line-collector:latest` | python:3.12-slim | Crypto collection via Binance API |
-| `ghcr.io/sheng9571/k-line-collector/forex-mt5:latest` | Wine + MT5 + noVNC | Forex collection via MetaTrader 5 |
-| `ghcr.io/sheng9571/k-line-collector/tv-collector:latest` | node:20-slim | TradingView WebSocket collection |
+| Image | Registry | Technology | Used By |
+|-------|----------|------------|---------|
+| `k-line-collector:latest` | `ghcr.io/{owner}/` | Python 3.12 | crypto-* |
+| `forex-mt5:latest` | `ghcr.io/sheng9571/k-line-collector/` | Wine + MT5 + noVNC | forex-* |
+| `tv-collector:latest` | `ghcr.io/sheng9571/k-line-collector/` | Node.js 20 | tv-* |
 
 ### Data Storage
 
@@ -65,32 +71,40 @@ k-line-collector/                   # Private repo (source code)
 
 **Schedule:** Daily at UTC 02:04 (after Binance daily close)
 
+**Concurrency:** `crypto-daily`, cancel-in-progress
+
 **Flow:**
-1. Restore `last_ts` cache (last processed timestamp per symbol/timeframe)
-2. Run `crypto daily` command in Docker
-3. Fetch new candles since last timestamp
-4. Upload to HuggingFace
-5. Save updated `last_ts` cache
+1. Login to ghcr.io, clone collector repo
+2. Restore `last_ts` cache (last processed timestamp per symbol/timeframe)
+3. Run `crypto daily` command in Docker container
+4. Fetch new candles since last timestamp via Binance WebSocket/REST
+5. Upload to HuggingFace
+6. Save updated `last_ts` cache
+7. Delete old caches (keeps only current run's cache)
 
 **Key Environment Variables:**
 - `HF_TOKEN_CRYPTO` — HuggingFace write token
 - `HF_REPO_CRYPTO` — Target dataset repository
-- `LAST_TS_CACHE_PATH` — Input cache file path
-- `LAST_TS_OUTPUT_PATH` — Output cache file path
+- `LAST_TS_CACHE_PATH` — Input cache file path (`/app/cache/last_ts.json`)
+- `LAST_TS_OUTPUT_PATH` — Output cache file path (`/app/output/last_ts.json`)
 
-**Concurrency:** `crypto-daily`, cancel-in-progress
+**Cache Key:** `crypto-last-ts-{run_id}`
+
+**Permissions:** `actions: write` (required for cache deletion)
 
 ### crypto-backfill.yml
 
 **Trigger:** Manual only (`workflow_dispatch`)
 
+**Concurrency:** `crypto-backfill`, no cancel (long-running)
+
 **Inputs:**
 | Input | Description | Default |
 |-------|-------------|---------|
-| `symbols` | Comma-separated symbols | empty (use batches) |
+| `symbols` | Comma-separated symbols (overrides batches) | empty |
 | `batch` | Batch number 1-10 or "all" | all |
 
-**Batches (10 total):**
+**Batches (10 parallel jobs):**
 | Batch | Symbols |
 |-------|---------|
 | 1 | BTCUSDT, ETHUSDT, BNBUSDT |
@@ -104,23 +118,28 @@ k-line-collector/                   # Private repo (source code)
 | 9 | ALGOUSDT, FILUSDT, INJUSDT |
 | 10 | APTUSDT, SEIUSDT |
 
-**Timeout:** 350 minutes per job, `--deadline-minutes 315` enforced
+**Timeout:** 350 minutes per job, `--deadline-minutes 315` enforced in CLI
 
-**Remaining Symbols:** If timeout occurs, remaining symbols are written to `/tmp/remaining_symbols.txt` and logged as a warning.
+**Remaining Symbols:** If timeout occurs, remaining symbols are written to `/tmp/remaining_symbols.txt` and logged as `::warning::`. Re-run with those symbols.
 
 ### crypto-audit.yml
 
 **Schedule:** Sunday at UTC 06:00
 
-**Flow:**
-1. Run `crypto audit` command
-2. Scan all parquet shards on HuggingFace
-3. Detect missing candles (gaps)
-4. Generate `reports/crypto/audit.json`
-5. Commit and push reports
-6. Auto-trigger `crypto-repair.yml`
+**Concurrency:** `crypto-audit`, cancel-in-progress
 
-**Output Schema:**
+**Permissions:** `contents: write`
+
+**Flow:**
+1. Checkout workflow repo
+2. Run `crypto audit` command in Docker container
+3. Scan all parquet shards on HuggingFace
+4. Detect missing candles (gaps)
+5. Generate `reports/crypto/audit.json`
+6. Commit and push reports (`[skip ci]` in commit message)
+7. Auto-trigger `crypto-repair.yml` via `workflow_call`
+
+**Output Schema (`reports/crypto/audit.json`):**
 ```json
 {
   "market": "crypto",
@@ -128,13 +147,19 @@ k-line-collector/                   # Private repo (source code)
   "audited_at": "2026-07-31T12:00:00Z",
   "symbols_audited": 29,
   "timeframes_audited": 15,
+  "total_storage": {
+    "shard_count": 1234,
+    "total_bytes": 12345678
+  },
   "results": [
     {
       "symbol": "BTCUSDT",
       "timeframe": "1m",
       "coverage_pct": 99.95,
       "missing_count": 5,
-      "gaps": [{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:05:00Z"}]
+      "gaps": [
+        {"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:05:00Z"}
+      ]
     }
   ]
 }
@@ -142,20 +167,23 @@ k-line-collector/                   # Private repo (source code)
 
 ### crypto-repair.yml
 
-**Trigger:** Manual or auto-triggered by crypto-audit
+**Trigger:** Manual (`workflow_dispatch`) or auto-triggered by crypto-audit (`workflow_call`)
+
+**Concurrency:** `crypto-repair`, cancel-in-progress
 
 **Inputs:**
 | Input | Description | Default |
 |-------|-------------|---------|
-| `symbols` | Comma-separated symbols to repair | empty (all) |
-| `timeframes` | Comma-separated timeframes to repair | empty (all) |
+| `symbols` | Comma-separated symbols to repair | empty (all from audit.json) |
+| `timeframes` | Comma-separated timeframes to repair | empty (all from audit.json) |
 
 **Flow:**
-1. Read `reports/crypto/audit.json` for gap information
-2. For each gap, fetch candles from Binance REST API (`/api/v3/klines`)
-3. Write repaired data to parquet
-4. Upload to HuggingFace
-5. Output `repair_report.json`
+1. Checkout workflow repo (to access `reports/crypto/audit.json`)
+2. Run `crypto repair` command with gap information
+3. For each gap, fetch candles from Binance REST API (`/api/v3/klines`)
+4. Write repaired data to parquet
+5. Upload to HuggingFace
+6. Output `repair_report.json` as artifact
 
 **Rate Limits:** Binance allows ~1200 requests/minute. Repair typically uses <500 requests.
 
@@ -167,6 +195,12 @@ k-line-collector/                   # Private repo (source code)
 
 **Schedule:** Mon-Fri at UTC 21:00 (Tue-Sat 05:00 UTC+8)
 
+**Concurrency:** `forex-collection-{broker}-{mode}`, cancel daily mode only (preserve backfill)
+
+**Permissions:** `contents: write`, `actions: write`
+
+**Strategy:** `max-parallel: 1`, matrix over brokers
+
 **Inputs:**
 | Input | Description | Default |
 |-------|-------------|---------|
@@ -176,27 +210,39 @@ k-line-collector/                   # Private repo (source code)
 | `timeframes` | Comma-separated timeframes | empty (all 15) |
 | `force_restart` | Ignore existing state | false |
 | `skip_hf_upload` | Debug mode (no upload) | false |
+| `continuation_run_id` | Internal: for time-limit continuations | empty |
 | `keep_alive_minutes` | noVNC debug access | 0 |
 
 **Timeframes (15 native MT5):**
 `1min, 3min, 5min, 10min, 15min, 30min, 1h, 2h, 4h, 6h, 8h, 12h, D1, W1, M1`
 
 **Flow:**
-1. Start forex-mt5 Docker container with Wine + MT5 + noVNC
-2. Start Cloudflare tunnel for remote noVNC access
-3. Publish noVNC URL via OneTimeSecret (for debugging)
-4. Copy symbol JSON from `reports/forex/symbols/{broker}.json`
+1. Free disk space (remove dotnet, android SDK, etc.)
+2. Checkout workflow repo, clone collector repo
+3. Pull `forex-mt5:latest` image
+4. Determine state cache key based on mode/symbols
 5. Restore state from cache
-6. Run MT5 collection via Wine Python
-7. Upload to HuggingFace
-8. Save state to cache
-9. If `needs_more=true`, trigger continuation run
+6. Start Docker container with Wine + MT5 + noVNC
+7. Start Cloudflare tunnel for remote noVNC access
+8. Publish noVNC URL via OneTimeSecret (for debugging)
+9. Copy symbol JSON from `reports/forex/symbols/{broker}.json`
+10. Run MT5 collection via Wine Python
+11. Upload to HuggingFace
+12. Save state to cache, clean old caches
+13. If `needs_more=true` in output, trigger continuation run
 
-**State Persistence:**
+**State Cache Keys:**
+| Condition | Cache Key |
+|-----------|-----------|
+| Symbols specified | `forex-backfill-state-manually` |
+| Backfill mode | `forex-backfill-state-{broker}` |
+| Daily mode | `forex-daily-state-{broker}` |
+
+**State Files:**
 - `run_state.json` — Current progress (symbols todo/done/failed)
-- `last_ts_cache.json` — Last timestamp per symbol/timeframe (daily mode)
+- `last_ts_cache.json` — Last timestamp per symbol/timeframe (daily mode only)
 
-**Continuation:** When GitHub Actions 6-hour limit approaches, the collector sets `needs_more=true` and the workflow auto-triggers a new run with the same parameters.
+**Continuation Mechanism:** When approaching GitHub's 6-hour limit, the collector sets `needs_more=true` in output. The workflow then auto-triggers a new run with the same parameters and `continuation_run_id` set. After 30-second delay, `gh workflow run` triggers the next run.
 
 **Brokers:**
 | Broker | MT5 Server |
@@ -208,6 +254,8 @@ k-line-collector/                   # Private repo (source code)
 
 **Trigger:** Manual only
 
+**Permissions:** `contents: write`, `pull-requests: write`
+
 **Purpose:** Updates broker symbol metadata and trading session schedules.
 
 **Inputs:**
@@ -217,18 +265,25 @@ k-line-collector/                   # Private repo (source code)
 | `keep_alive_minutes` | noVNC debug access | 0 |
 
 **Flow:**
-1. Start forex-mt5 container
-2. For each broker:
+1. Free disk space
+2. Checkout workflow repo, clone collector repo
+3. Pull `forex-mt5:latest` image
+4. Start container with noVNC
+5. Start Cloudflare tunnel + OneTimeSecret for noVNC URL
+6. For each broker (sequential, MT5 cannot run concurrently):
    - Export symbol metadata via `main.py --export-only`
    - Export session schedules via `run_export_sessions.py`
-3. Merge session data into symbol JSON via `merge_sessions.py`
-4. Create PR with changes (auto-merge enabled)
+7. Merge session data into symbol JSON via `merge_sessions.py --delete-session-source`
+8. Create PR with changes via `gh pr create`
+9. Enable auto-merge on PR (`gh pr merge --auto --squash`)
 
 **Output:** `reports/forex/symbols/{broker}.json`
 
 ### forex-poc.yml
 
 **Trigger:** Manual only
+
+**Timeout:** 90 minutes
 
 **Purpose:** Interactive MT5 debugging session via noVNC.
 
@@ -239,10 +294,16 @@ k-line-collector/                   # Private repo (source code)
 | `broker` | Broker to use | empty (all) |
 
 **Features:**
-- Builds Docker image from source (not pre-built)
+- **Builds Docker image from source** (not pre-built) — useful for testing changes
 - Cloudflare tunnel + OneTimeSecret for secure noVNC access
-- Captures screenshots on exit
-- Uploads logs as artifacts
+- Captures screenshots on exit via `import -window root`
+- Uploads logs and screenshots as artifacts (retention: 3 days)
+
+**Artifacts:**
+- `/tmp/final-screenshots/*.png`
+- `/tmp/container-stdout.log`
+- `/tmp/container-stderr.log`
+- `/tmp/cloudflared.log`
 
 ---
 
@@ -251,6 +312,10 @@ k-line-collector/                   # Private repo (source code)
 ### tv-fx-kline-collection.yml
 
 **Trigger:** Manual only
+
+**Concurrency:** `tv-fx-collection-{mode}`, no cancel
+
+**Permissions:** `contents: read`, `actions: write`
 
 **Inputs:**
 | Input | Description | Default |
@@ -264,28 +329,64 @@ k-line-collector/                   # Private repo (source code)
 **TV Symbol Format:** `PROVIDER:SYMBOL` (e.g., `FOREXCOM:USDTHB`, `SAXO:AUDDKK`)
 
 **Flow:**
-1. Start tv-collector container
-2. Copy config from collector repo
-3. Restore state from cache
-4. Run Node.js collector with TV WebSocket
-5. Save state to cache
+1. Free disk space
+2. Checkout workflow repo, clone collector repo
+3. Pull `tv-collector:latest` image
+4. Restore state from cache
+5. Start container, copy config file
+6. Restore state into container
+7. Run Node.js collector with TV WebSocket
+8. Copy results and state back to host
+9. Save state to cache, clean old caches
+
+**State Cache Key:** `tv-fx-{mode}-state-{run_id}`
 
 ### tv-symbol-check-forex.yml
 
-**Schedule:** Saturday at UTC 07:00
+**Schedule:** Saturday at UTC 07:00 (15:00 UTC+8)
+
+**Concurrency:** `tv-symbol-check-forex`, no cancel
+
+**Permissions:** `contents: write`, `pull-requests: write`
 
 **Purpose:** Validates all forex symbols in config against TradingView.
 
 **Flow:**
-1. Start tv-collector container
-2. Run `symbol-check` mode
-3. Query TradingView for each symbol's `chart.infos`
-4. Generate `reports/forex/symbols/tv.json`
-5. Create PR with changes (auto-merge)
+1. Free disk space
+2. Checkout workflow repo, clone collector repo
+3. Pull `tv-collector:latest` image
+4. Start container, copy `config/forex.yaml`
+5. Run `symbol-check` mode
+6. Query TradingView for each symbol's `chart.infos`
+7. Generate `reports/forex/symbols/tv.json` via `scripts/generate_symbol_summary.py`
+8. Create PR with changes via `gh pr create`
+9. Merge PR with admin privileges (`gh pr merge --squash --admin`)
+10. Final validation step: exit 1 if any symbol `not_found` or `timeout`
 
 **Exit Status:**
 - Green: All symbols found
 - Red: One or more symbols `not_found` or `timeout`
+
+**Output Schema (`reports/forex/symbols/tv.json`):**
+```json
+{
+  "checked_at": "2026-07-31T12:00:00Z",
+  "config": "config/forex.yaml",
+  "summary": {
+    "total": 100,
+    "found": 98,
+    "not_found": 1,
+    "timeout": 1
+  },
+  "symbols": [
+    {
+      "symbol": "FOREXCOM:EURUSD",
+      "status": "found",
+      "info": { /* chart.infos response */ }
+    }
+  ]
+}
+```
 
 ---
 
@@ -294,33 +395,50 @@ k-line-collector/                   # Private repo (source code)
 | Secret | Used By | Purpose |
 |--------|---------|---------|
 | `GHCR_PAT` | All | GitHub Container Registry access |
-| `K_LINE_COLLECTOR_PAT` | All | Private k-line-collector repo access |
-| `HF_TOKEN_CRYPTO` | Crypto | HuggingFace write token (crypto) |
-| `HF_REPO_CRYPTO` | Crypto | HuggingFace repo ID (crypto) |
-| `HF_TOKEN_FOREX` | Forex | HuggingFace write token (forex) |
-| `HF_REPO_FOREX` | Forex | HuggingFace repo ID (forex) |
-| `SOPS_AGE_KEY` | Forex | Age key for SOPS credential decryption |
-| `TV_SESSION` | TV | TradingView session cookie |
-| `TV_SIGNATURE` | TV | TradingView signature cookie |
-| `TURSO_DATABASE_URL` | TV | Turso database URL |
-| `TURSO_AUTH_TOKEN` | TV | Turso auth token |
-| `OTS_USERNAME` | Forex, TV | OneTimeSecret API username |
-| `OTS_API_KEY` | Forex, TV | OneTimeSecret API key |
-| `OTS_PASSPHRASE` | Forex, TV | Passphrase for OTS secrets |
+| `K_LINE_COLLECTOR_PAT` | All | Private k-line-collector repo clone |
+| `HF_TOKEN_CRYPTO` | crypto-* | HuggingFace write token (crypto) |
+| `HF_REPO_CRYPTO` | crypto-* | HuggingFace repo ID (crypto) |
+| `HF_TOKEN_FOREX` | forex-kline-collection | HuggingFace write token (forex) |
+| `HF_REPO_FOREX` | forex-kline-collection, tv-fx-kline-collection | HuggingFace repo ID (forex) |
+| `SOPS_AGE_KEY` | forex-* | Age key for SOPS credential decryption |
+| `TV_SESSION` | tv-* | TradingView session cookie |
+| `TV_SIGNATURE` | tv-* | TradingView signature cookie |
+| `TURSO_DATABASE_URL` | tv-* | Turso database URL |
+| `TURSO_AUTH_TOKEN` | tv-* | Turso auth token |
+| `OTS_USERNAME` | forex-*, tv-symbol-check-forex | OneTimeSecret API username |
+| `OTS_API_KEY` | forex-*, tv-symbol-check-forex | OneTimeSecret API key |
+| `OTS_PASSPHRASE` | forex-*, tv-symbol-check-forex | Passphrase for OTS secrets |
 
 ---
 
-## 6. Troubleshooting
+## 6. Concurrency Groups
+
+| Group | Workflows | Behavior |
+|-------|-----------|----------|
+| `crypto-daily` | crypto-daily | cancel-in-progress |
+| `crypto-backfill` | crypto-backfill | no cancel (long-running) |
+| `crypto-audit` | crypto-audit | cancel-in-progress |
+| `crypto-repair` | crypto-repair | cancel-in-progress |
+| `forex-collection-{broker}-{mode}` | forex-kline-collection | cancel daily, preserve backfill |
+| `tv-fx-collection-{mode}` | tv-fx-kline-collection | no cancel |
+| `tv-symbol-check-forex` | tv-symbol-check-forex | no cancel |
+
+---
+
+## 7. Troubleshooting
 
 ### Common Issues
 
 | Symptom | Cause | Solution |
 |---------|-------|----------|
 | Crypto daily completes with 0 candles | No new data since last run | Normal if run twice same day |
-| Forex collection hangs at MT5 login | Broker credentials expired | Update `credentials.enc.yaml` |
-| TV symbol check fails with timeout | TradingView rate limit | Increase delay between requests |
-| Backfill batch times out | Too many symbols | Re-run with remaining symbols only |
-| Cache restore fails | Cache key mismatch | Force restart with fresh state |
+| Backfill batch times out | Too many symbols | Re-run with remaining symbols from warning |
+| MT5 login hangs | Broker credentials expired | Update `credentials.enc.yaml` in private repo |
+| TV symbol check fails with timeout | TradingView rate limit | Increase delay in collector config |
+| Cache restore fails | Cache key mismatch | Use `force_restart: true` |
+| HF upload fails | Token expired | Regenerate `HF_TOKEN_*` secrets |
+| Cloudflare tunnel not detected | cloudflared startup failure | Check `/tmp/cloudflared.log` |
+| OTS secret creation fails | OTS credentials invalid | Check `OTS_USERNAME` and `OTS_API_KEY` |
 
 ### Logs
 
@@ -333,7 +451,7 @@ k-line-collector/                   # Private repo (source code)
 
 **Artifacts** (forex-poc only):
 - Screenshots: `/tmp/final-screenshots/`
-- Logs: `container-stdout.log`, `container-stderr.log`
+- Logs: `container-stdout.log`, `container-stderr.log`, `cloudflared.log`
 
 ### Manual Re-runs
 
@@ -353,9 +471,17 @@ workflow_dispatch:
   force_restart: true
 ```
 
+**Forex interactive debugging:**
+```
+workflow_dispatch (forex-poc):
+  keep_alive_minutes: 45
+  broker: pepperstone
+```
+Then access noVNC via OneTimeSecret link in workflow logs.
+
 ---
 
-## 7. Adding New Workflows
+## 8. Adding New Workflows
 
 ### New Market Checklist
 
@@ -364,7 +490,7 @@ workflow_dispatch:
 3. Create `{market}-audit.yml` for integrity checks
 4. Add output directory to `reports/{market}/`
 5. Update root README.md with new workflows
-6. Add secrets to repository settings
+6. Add secrets to repository settings (`HF_TOKEN_{MARKET}`, `HF_REPO_{MARKET}`)
 
 ### Workflow Template
 
@@ -383,6 +509,8 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write  # Required for cache deletion
     steps:
       - name: Login to ghcr.io
         uses: docker/login-action@v3
@@ -408,7 +536,7 @@ jobs:
 
 ---
 
-## 8. Budget and Limits
+## 9. Budget and Limits
 
 ### GitHub Actions Free Tier
 
@@ -431,6 +559,7 @@ jobs:
 ### Optimization Tips
 
 1. Use `--deadline-minutes` to avoid 6-hour timeout
-2. Clean old caches aggressively (each run creates new cache)
+2. Clean old caches aggressively (each run deletes old caches)
 3. Use continuation runs for long backfills
 4. Run backfills in parallel batches
+5. Free disk space at start of heavy workflows
