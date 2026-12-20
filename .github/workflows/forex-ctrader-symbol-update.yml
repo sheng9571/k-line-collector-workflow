@@ -48,8 +48,7 @@ jobs:
             -v ${{ github.workspace }}/collector/common:/app/common:ro \
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
             ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            python3 -m forex.ctrader.main \
-              --mode export-symbols \
+            forex-ctrader export-symbols \
               --broker "${BROKER}"
 
       - name: Copy symbol exports to reports

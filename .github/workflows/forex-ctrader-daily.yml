@@ -94,7 +94,7 @@ jobs:
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
             -v /tmp/ctrader-state:/app/state \
             ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            python3 -m forex.ctrader.main $ARGS \
+            forex-ctrader daily $ARGS \
               --state-file /app/state/ctrader_run_state.json \
               --output-json /app/data/forex-ctrader/ctrader_output.json
 

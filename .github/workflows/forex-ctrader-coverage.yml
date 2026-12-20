@@ -95,7 +95,7 @@ jobs:
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
             -v /tmp/ctrader-state:/app/state \
             ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            python3 -m forex.ctrader.main $ARGS \
+            forex-ctrader coverage $ARGS \
               --state-file /app/state/coverage_state.json \
               --output-json /app/data/forex-ctrader/coverage_${{ inputs.broker }}.json
 

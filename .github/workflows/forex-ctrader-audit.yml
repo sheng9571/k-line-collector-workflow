@@ -49,8 +49,7 @@ jobs:
             -v ${{ github.workspace }}/collector/common:/app/common:ro \
             -v /tmp/ctrader-audit:/app/data/forex-ctrader/audit \
             ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            python3 -m forex.ctrader.main \
-              --mode audit \
+            forex-ctrader audit \
               --broker "${BROKER}" \
               --audit-output-dir /app/data/forex-ctrader/audit
 
