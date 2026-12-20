@@ -54,6 +54,10 @@ jobs:
               --broker "${BROKER}" \
               --audit-output-dir /app/data/forex-ctrader/audit
 
+      - name: Fix output permissions
+        if: always()
+        run: chmod -R 777 /tmp/ctrader-audit || true
+
       - name: Copy audit output to reports
         run: |
           mkdir -p reports/forex/ctrader

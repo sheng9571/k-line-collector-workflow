@@ -100,6 +100,10 @@ jobs:
               --state-file /app/state/ctrader_run_state.json \
               --output-json /app/data/forex-ctrader/ctrader_output.json
 
+      - name: Fix output permissions
+        if: always()
+        run: chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
+
       - name: Copy last_ts out
         if: always()
         run: |

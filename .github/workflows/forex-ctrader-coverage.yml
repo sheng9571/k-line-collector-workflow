@@ -110,6 +110,10 @@ jobs:
               --state-file /app/state/coverage_state.json \
               --output-json /app/data/forex-ctrader/coverage_${{ inputs.broker }}.json
 
+      - name: Fix output permissions
+        if: always()
+        run: chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
+
       - name: Copy coverage output to reports
         run: |
           mkdir -p reports/forex/ctrader

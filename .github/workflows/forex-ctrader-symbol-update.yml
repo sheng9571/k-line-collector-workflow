@@ -52,6 +52,10 @@ jobs:
             forex-ctrader export-symbols \
               --broker "${BROKER}"
 
+      - name: Fix output permissions
+        if: always()
+        run: chmod -R 777 /tmp/ctrader-output || true
+
       - name: Copy symbol exports to reports
         run: |
           mkdir -p reports/forex/ctrader

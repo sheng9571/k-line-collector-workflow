@@ -69,6 +69,10 @@ jobs:
               --audit-json /app/audit/ctrader_audit.json \
               --output-json /app/data/forex-ctrader/repair_report.json
 
+      - name: Fix output permissions
+        if: always()
+        run: chmod -R 777 /tmp/ctrader-output || true
+
       - name: Upload repair report
         uses: actions/upload-artifact@v4
         if: always()
