@@ -56,6 +56,7 @@ jobs:
           [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
 
           docker run --rm \
+            --user $(id -u):$(id -g) \
             -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
             -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
             -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
