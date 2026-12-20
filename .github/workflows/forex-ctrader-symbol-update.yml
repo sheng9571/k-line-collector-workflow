@@ -83,5 +83,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr merge --auto --squash \
-            "${{ steps.create-pull-request.outputs.pull-request-url }}"
+          PR_URL="${{ steps.create-pull-request.outputs.pull-request-url }}"
+          gh pr merge "$PR_URL" --auto --squash || \
+          gh pr merge "$PR_URL" --squash
