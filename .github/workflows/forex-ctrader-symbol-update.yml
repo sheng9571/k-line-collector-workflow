@@ -85,7 +85,3 @@ jobs:
         run: |
           gh pr merge --auto --squash \
             "${{ steps.create-pull-request.outputs.pull-request-url }}"
-          gh pr merge --auto --squash \
-            "${{ steps.create-pull-request.outputs.pull-request-url }}"
-        env:
-          GH_TOKEN: ${{ secrets.K_LINE_COLLECTOR_PAT }}
