@@ -1,0 +1,1843 @@
+{
+  "generated_at": "2026-12-20T09:32:29Z",
+  "broker": "pepperstone",
+  "account_id": 48525311,
+  "environment": "demo",
+  "symbols": [
+    {
+      "symbol_id": 1,
+      "symbol_name": "EURUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 44,
+      "symbol_name": "XAGEUR",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10000,
+      "symbol_name": "AUS200",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10020,
+      "symbol_name": "XNGUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10021,
+      "symbol_name": "BRENT",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10026,
+      "symbol_name": "BTCUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10139,
+      "symbol_name": "Wheat_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10232,
+      "symbol_name": "DXY_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 5,
+      "symbol_name": "AUDUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 42,
+      "symbol_name": "XAGUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10001,
+      "symbol_name": "STOXX50",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10022,
+      "symbol_name": "WTI",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10028,
+      "symbol_name": "BCHUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10140,
+      "symbol_name": "Wheat_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10233,
+      "symbol_name": "DXY_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 2,
+      "symbol_name": "GBPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 43,
+      "symbol_name": "XAUEUR",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10002,
+      "symbol_name": "F40",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10018,
+      "symbol_name": "XBRUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10029,
+      "symbol_name": "ETHUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10141,
+      "symbol_name": "Wheat_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10234,
+      "symbol_name": "VIX_F6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 8,
+      "symbol_name": "USDCAD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 41,
+      "symbol_name": "XAUUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10003,
+      "symbol_name": "DE30",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10019,
+      "symbol_name": "XTIUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10030,
+      "symbol_name": "LTCUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10142,
+      "symbol_name": "Wheat_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10235,
+      "symbol_name": "VIX_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 6,
+      "symbol_name": "USDCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10004,
+      "symbol_name": "HK50",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10016,
+      "symbol_name": "XPDUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10043,
+      "symbol_name": "USCrude100",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10062,
+      "symbol_name": "ALGOUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10143,
+      "symbol_name": "Wheat_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10236,
+      "symbol_name": "VIX_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 4,
+      "symbol_name": "USDJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10005,
+      "symbol_name": "IT40",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10017,
+      "symbol_name": "XPTUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10044,
+      "symbol_name": "UKBrent100",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10063,
+      "symbol_name": "ARBUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10144,
+      "symbol_name": "Sugar_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10237,
+      "symbol_name": "VIX_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 18,
+      "symbol_name": "AUDCAD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10006,
+      "symbol_name": "JP225",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10032,
+      "symbol_name": "XAUAUD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10064,
+      "symbol_name": "AUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10145,
+      "symbol_name": "Cocoa_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10238,
+      "symbol_name": "VIX_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 23,
+      "symbol_name": "AUDCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10007,
+      "symbol_name": "AEX",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10047,
+      "symbol_name": "XAUCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10065,
+      "symbol_name": "BRETTUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10146,
+      "symbol_name": "Cocoa_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10239,
+      "symbol_name": "VIX_X6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10240,
+      "symbol_name": "VIX_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 38,
+      "symbol_name": "AUDDKK",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10008,
+      "symbol_name": "WIG20",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10048,
+      "symbol_name": "XAUGBP",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10066,
+      "symbol_name": "CROUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10147,
+      "symbol_name": "Cocoa_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10241,
+      "symbol_name": "VIX_V6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 11,
+      "symbol_name": "AUDJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10009,
+      "symbol_name": "ES35",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10049,
+      "symbol_name": "XAUJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10067,
+      "symbol_name": "ENSUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10148,
+      "symbol_name": "Cotton_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10242,
+      "symbol_name": "VIX_Q6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 20,
+      "symbol_name": "AUDNZD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10010,
+      "symbol_name": "SMI",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10050,
+      "symbol_name": "XAGAUD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10068,
+      "symbol_name": "FARTCOINUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10149,
+      "symbol_name": "Cotton_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10243,
+      "symbol_name": "VIX_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 15,
+      "symbol_name": "CADJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10011,
+      "symbol_name": "UK100",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10052,
+      "symbol_name": "GCM25",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10069,
+      "symbol_name": "FLOKIUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10150,
+      "symbol_name": "Corn_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10244,
+      "symbol_name": "VIX_J6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 27,
+      "symbol_name": "CADCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10012,
+      "symbol_name": "US2000",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10053,
+      "symbol_name": "GCN25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10070,
+      "symbol_name": "GALAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10151,
+      "symbol_name": "Corn_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10245,
+      "symbol_name": "VIX_G6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10013,
+      "symbol_name": "US500",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10054,
+      "symbol_name": "GCQ25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10071,
+      "symbol_name": "HBARUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10152,
+      "symbol_name": "Sbean_F6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1001,
+      "symbol_name": "AUDSGD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10246,
+      "symbol_name": "DXY_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 13,
+      "symbol_name": "CHFJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10014,
+      "symbol_name": "USTEC",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10055,
+      "symbol_name": "GCU25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10072,
+      "symbol_name": "ICPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10153,
+      "symbol_name": "Sbean_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10247,
+      "symbol_name": "DXY_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10015,
+      "symbol_name": "US30",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10056,
+      "symbol_name": "GCV25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10073,
+      "symbol_name": "INJUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10154,
+      "symbol_name": "Sbean_Q6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1002,
+      "symbol_name": "CHFSGD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 14,
+      "symbol_name": "EURAUD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10024,
+      "symbol_name": "DE30t",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10057,
+      "symbol_name": "GCX25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10074,
+      "symbol_name": "IPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10155,
+      "symbol_name": "Sbean_X6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 17,
+      "symbol_name": "EURCAD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10025,
+      "symbol_name": "CHINA50",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10058,
+      "symbol_name": "GCZ25",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10075,
+      "symbol_name": "JUPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10156,
+      "symbol_name": "OJ_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10,
+      "symbol_name": "EURCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10033,
+      "symbol_name": "CA60",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10076,
+      "symbol_name": "MANAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10134,
+      "symbol_name": "GCG26",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10157,
+      "symbol_name": "OJ_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1024,
+      "symbol_name": "EURCZK",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10034,
+      "symbol_name": "TecDE30",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10077,
+      "symbol_name": "NEARUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10135,
+      "symbol_name": "GCJ26",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10158,
+      "symbol_name": "OJ_X6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10035,
+      "symbol_name": "MidDE60",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10078,
+      "symbol_name": "OPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10136,
+      "symbol_name": "GCM26",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10159,
+      "symbol_name": "Coffee_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1003,
+      "symbol_name": "EURDKK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10036,
+      "symbol_name": "NETH25",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10079,
+      "symbol_name": "PEPEUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10137,
+      "symbol_name": "GCQ26",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10160,
+      "symbol_name": "Coffee_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1004,
+      "symbol_name": "EURHKD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 34,
+      "symbol_name": "EURHUF",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10037,
+      "symbol_name": "SWI20",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10080,
+      "symbol_name": "PUMPUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10161,
+      "symbol_name": "BRENT_G6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 9,
+      "symbol_name": "EURGBP",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10038,
+      "symbol_name": "SG30",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10081,
+      "symbol_name": "RAYUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10162,
+      "symbol_name": "BRENT_J6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 3,
+      "symbol_name": "EURJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10039,
+      "symbol_name": "CHINAH",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10082,
+      "symbol_name": "SANDUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10163,
+      "symbol_name": "BRENT_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10040,
+      "symbol_name": "NOR25",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10083,
+      "symbol_name": "SPXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10164,
+      "symbol_name": "BRENT_Q6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1022,
+      "symbol_name": "EURMXN",
+      "enabled": false
+    },
+    {
+      "symbol_id": 33,
+      "symbol_name": "EURNOK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10041,
+      "symbol_name": "SA40",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10084,
+      "symbol_name": "SUIUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10165,
+      "symbol_name": "BRENT_V6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 26,
+      "symbol_name": "EURNZD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10042,
+      "symbol_name": "SE30",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10085,
+      "symbol_name": "SYRUPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10166,
+      "symbol_name": "BRENT_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10045,
+      "symbol_name": "MidDE50",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10086,
+      "symbol_name": "THETAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10167,
+      "symbol_name": "WTI_G6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1005,
+      "symbol_name": "EURPLN",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10046,
+      "symbol_name": "DE40",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10087,
+      "symbol_name": "TONUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10168,
+      "symbol_name": "WTI_J6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1023,
+      "symbol_name": "EURRUB",
+      "enabled": false
+    },
+    {
+      "symbol_id": 31,
+      "symbol_name": "EURSEK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10051,
+      "symbol_name": "IN50",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10088,
+      "symbol_name": "VIRTUALUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10169,
+      "symbol_name": "WTI_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10089,
+      "symbol_name": "WIFUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10170,
+      "symbol_name": "WTI_Q6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1006,
+      "symbol_name": "EURSGD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10090,
+      "symbol_name": "WLDUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10171,
+      "symbol_name": "WTI_V6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1007,
+      "symbol_name": "EURTRY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10091,
+      "symbol_name": "WALUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10172,
+      "symbol_name": "WTI_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1008,
+      "symbol_name": "EURZAR",
+      "enabled": true
+    },
+    {
+      "symbol_id": 16,
+      "symbol_name": "GBPAUD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10092,
+      "symbol_name": "TRUMPUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10173,
+      "symbol_name": "WTI_X6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 19,
+      "symbol_name": "GBPCAD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10093,
+      "symbol_name": "TIAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10174,
+      "symbol_name": "WTI_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 40,
+      "symbol_name": "GBPCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10094,
+      "symbol_name": "TAOUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10175,
+      "symbol_name": "WTI_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 7,
+      "symbol_name": "GBPJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10095,
+      "symbol_name": "SUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10176,
+      "symbol_name": "WTI_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 37,
+      "symbol_name": "GBPNOK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10096,
+      "symbol_name": "STXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10177,
+      "symbol_name": "WTI_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 25,
+      "symbol_name": "GBPNZD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10097,
+      "symbol_name": "SHIBUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10178,
+      "symbol_name": "WTI_F6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 32,
+      "symbol_name": "GBPSGD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10098,
+      "symbol_name": "RENDERUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10179,
+      "symbol_name": "BRENT_X6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10099,
+      "symbol_name": "PYTHUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10180,
+      "symbol_name": "BRENT_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1021,
+      "symbol_name": "GBPZAR",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10100,
+      "symbol_name": "PIUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10181,
+      "symbol_name": "BRENT_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1009,
+      "symbol_name": "GBPDKK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10101,
+      "symbol_name": "PENGUUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10182,
+      "symbol_name": "BRENT_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1010,
+      "symbol_name": "GBPSEK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10102,
+      "symbol_name": "ONDOUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10183,
+      "symbol_name": "BRENT_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1014,
+      "symbol_name": "NOKJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10103,
+      "symbol_name": "MORPHOUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10184,
+      "symbol_name": "Coffee_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1011,
+      "symbol_name": "NOKSEK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 30,
+      "symbol_name": "NZDCAD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10104,
+      "symbol_name": "LDOUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10185,
+      "symbol_name": "Coffee_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 39,
+      "symbol_name": "NZDCHF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10105,
+      "symbol_name": "JTOUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10186,
+      "symbol_name": "Coffee_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 21,
+      "symbol_name": "NZDJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10106,
+      "symbol_name": "IOTAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10187,
+      "symbol_name": "OJ_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1025,
+      "symbol_name": "NZDSGD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10107,
+      "symbol_name": "IMXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10188,
+      "symbol_name": "OJ_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 12,
+      "symbol_name": "NZDUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10108,
+      "symbol_name": "HYPEUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10189,
+      "symbol_name": "OJ_F6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10109,
+      "symbol_name": "GRTUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10190,
+      "symbol_name": "Sbean_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1015,
+      "symbol_name": "SEKJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10110,
+      "symbol_name": "FLOWUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10191,
+      "symbol_name": "Sbean_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1016,
+      "symbol_name": "SGDJPY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10111,
+      "symbol_name": "FILUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10192,
+      "symbol_name": "Sbean_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1020,
+      "symbol_name": "USDCNH",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10112,
+      "symbol_name": "ETCUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10193,
+      "symbol_name": "Corn_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1018,
+      "symbol_name": "USDCZK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 36,
+      "symbol_name": "USDDKK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10113,
+      "symbol_name": "CRVUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10194,
+      "symbol_name": "Corn_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10114,
+      "symbol_name": "CFXUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10195,
+      "symbol_name": "Corn_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1000,
+      "symbol_name": "USDHKD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10115,
+      "symbol_name": "BONKUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10196,
+      "symbol_name": "Cotton_N6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1017,
+      "symbol_name": "USDHUF",
+      "enabled": true
+    },
+    {
+      "symbol_id": 24,
+      "symbol_name": "USDMXN",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10116,
+      "symbol_name": "ATOMUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10197,
+      "symbol_name": "Cotton_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 22,
+      "symbol_name": "USDNOK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10117,
+      "symbol_name": "APTUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10198,
+      "symbol_name": "Cocoa_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 35,
+      "symbol_name": "USDPLN",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10118,
+      "symbol_name": "AEROUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10199,
+      "symbol_name": "Cocoa_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10119,
+      "symbol_name": "AAVEUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10200,
+      "symbol_name": "Sugar_V6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1019,
+      "symbol_name": "USDRUB",
+      "enabled": false
+    },
+    {
+      "symbol_id": 29,
+      "symbol_name": "USDSEK",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10120,
+      "symbol_name": "ADAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10201,
+      "symbol_name": "Sugar_K6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 28,
+      "symbol_name": "USDSGD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10121,
+      "symbol_name": "AVXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10202,
+      "symbol_name": "Sugar_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 1026,
+      "symbol_name": "USDTHB",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10122,
+      "symbol_name": "DOGEUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10124,
+      "symbol_name": "KSMUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 1012,
+      "symbol_name": "USDTRY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10123,
+      "symbol_name": "GLMUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 1013,
+      "symbol_name": "USDZAR",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10023,
+      "symbol_name": "EURUSDt",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10125,
+      "symbol_name": "UNIUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10031,
+      "symbol_name": "GBPTRY",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10126,
+      "symbol_name": "XRPUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10127,
+      "symbol_name": "XTZUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10128,
+      "symbol_name": "BNBUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10129,
+      "symbol_name": "DOTUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10130,
+      "symbol_name": "LNKUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10131,
+      "symbol_name": "POLUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10132,
+      "symbol_name": "SOLUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10133,
+      "symbol_name": "XLMUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10203,
+      "symbol_name": "VETUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10204,
+      "symbol_name": "KAIAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10205,
+      "symbol_name": "MUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10206,
+      "symbol_name": "FETUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10207,
+      "symbol_name": "PENDLEUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10208,
+      "symbol_name": "QNTUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10209,
+      "symbol_name": "USDCUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10210,
+      "symbol_name": "XPLUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10211,
+      "symbol_name": "1000xSHIB",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10212,
+      "symbol_name": "1000xBONK",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10213,
+      "symbol_name": "WLFIUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10214,
+      "symbol_name": "TWTUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10215,
+      "symbol_name": "MYXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10216,
+      "symbol_name": "2ZUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10217,
+      "symbol_name": "COAIUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10218,
+      "symbol_name": "ASTERUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10219,
+      "symbol_name": "1000xFLOKI",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10220,
+      "symbol_name": "1000xPEPE",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10221,
+      "symbol_name": "STRKUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10222,
+      "symbol_name": "DYDXUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10223,
+      "symbol_name": "COMPUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10224,
+      "symbol_name": "DEXEUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10225,
+      "symbol_name": "CAKEUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10226,
+      "symbol_name": "ENAUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10227,
+      "symbol_name": "SEIUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10228,
+      "symbol_name": "ZECUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10229,
+      "symbol_name": "XMRUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10230,
+      "symbol_name": "1INCHUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10231,
+      "symbol_name": "TRXUSD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10248,
+      "symbol_name": "EURBBL_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10249,
+      "symbol_name": "EURBBL_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10250,
+      "symbol_name": "EURBBL_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10251,
+      "symbol_name": "EURBBL_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10252,
+      "symbol_name": "EURSCA_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10253,
+      "symbol_name": "EURSCA_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10254,
+      "symbol_name": "EURSCA_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10255,
+      "symbol_name": "EURSCA_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10256,
+      "symbol_name": "UST10Y_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10257,
+      "symbol_name": "UST10Y_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10258,
+      "symbol_name": "UST10Y_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10259,
+      "symbol_name": "UST10Y_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10260,
+      "symbol_name": "UKGB_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10261,
+      "symbol_name": "UKGB_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10262,
+      "symbol_name": "UKGB_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10263,
+      "symbol_name": "UKGB_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10264,
+      "symbol_name": "ITB10Y_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10265,
+      "symbol_name": "ITB10Y_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10266,
+      "symbol_name": "ITB10Y_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10267,
+      "symbol_name": "ITB10Y_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10268,
+      "symbol_name": "EURBND_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10269,
+      "symbol_name": "EURBND_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10270,
+      "symbol_name": "EURBND_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10271,
+      "symbol_name": "EURBND_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10272,
+      "symbol_name": "UST05Y_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10273,
+      "symbol_name": "UST05Y_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10274,
+      "symbol_name": "UST05Y_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10275,
+      "symbol_name": "UST05Y_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10276,
+      "symbol_name": "UST30Y_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10277,
+      "symbol_name": "UST30Y_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10278,
+      "symbol_name": "UST30Y_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10279,
+      "symbol_name": "UST30Y_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10280,
+      "symbol_name": "JGB10Y_H6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10281,
+      "symbol_name": "JGB10Y_M6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10282,
+      "symbol_name": "JGB10Y_U6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10283,
+      "symbol_name": "JGB10Y_Z6",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10284,
+      "symbol_name": "GCZ26_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10285,
+      "symbol_name": "SIZ26_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10286,
+      "symbol_name": "XAUCNH",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10287,
+      "symbol_name": "XAUHKD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10288,
+      "symbol_name": "XAUUSD-24_7",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10289,
+      "symbol_name": "GCG27_CFD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10290,
+      "symbol_name": "GCJ27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10291,
+      "symbol_name": "GCM27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10292,
+      "symbol_name": "GCQ27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10293,
+      "symbol_name": "GCZ27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10294,
+      "symbol_name": "SIH27_CFD",
+      "enabled": true
+    },
+    {
+      "symbol_id": 10295,
+      "symbol_name": "SIK27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10296,
+      "symbol_name": "SIN27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10297,
+      "symbol_name": "SIU27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10298,
+      "symbol_name": "SIZ27_CFD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10299,
+      "symbol_name": "GAUUSD",
+      "enabled": false
+    },
+    {
+      "symbol_id": 10300,
+      "symbol_name": "GAUCNH",
+      "enabled": false
+    }
+  ]
+}
