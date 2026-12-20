@@ -103,7 +103,7 @@ jobs:
 
       - name: Fix output permissions
         if: always()
-        run: chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
+        run: sudo chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
 
       - name: Copy last_ts out
         if: always()

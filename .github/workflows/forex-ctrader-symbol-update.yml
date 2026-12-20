@@ -55,7 +55,7 @@ jobs:
 
       - name: Fix output permissions
         if: always()
-        run: chmod -R 777 /tmp/ctrader-output || true
+        run: sudo chmod -R 777 /tmp/ctrader-output || true
 
       - name: Copy symbol exports to reports
         run: |
