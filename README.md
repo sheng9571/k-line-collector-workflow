@@ -14,7 +14,9 @@ k-line-collector-workflow/     ← Public (this repo)
 
 k-line-collector/              ← Private (source code)
 ├── crypto/                    ← Crypto collector
-├── forex/                     ← Forex collector (MT5)
+├── forex/                     ← Forex collector
+│   ├── mt5/                   ← MT5 implementation (Wine + Windows Python)
+│   └── ctrader/               ← cTrader implementation (planned)
 └── tv/                        ← TradingView collector
 ```
 
@@ -36,6 +38,8 @@ k-line-collector/              ← Private (source code)
 | [forex-kline-collection](/.github/workflows/forex-kline-collection.yml) | Mon-Fri UTC 21:00 | Daily/backfill collection via MetaTrader 5 |
 | [forex-symbol-update](/.github/workflows/forex-symbol-update.yml) | Manual | Updates broker symbol metadata and sessions |
 | [forex-poc](/.github/workflows/forex-poc.yml) | Manual | Interactive MT5 debugging via noVNC |
+| forex-ctrader-daily _(planned)_ | — | cTrader daily collection (not yet created) |
+| forex-ctrader-backfill _(planned)_ | — | cTrader historical backfill (not yet created) |
 
 ### TradingView
 

@@ -1,0 +1,77 @@
+name: Forex cTrader Repair
+
+on:
+  workflow_dispatch:
+    inputs:
+      broker:
+        description: 'Broker (icmarkets / pepperstone / all)'
+        required: false
+        default: 'all'
+      symbols:
+        description: 'Comma-separated symbol override (leave empty for all)'
+        required: false
+        default: ''
+      timeframes:
+        description: 'Comma-separated timeframe override (leave empty for all)'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      broker:
+        type: string
+        default: 'all'
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+
+      - name: Clone collector repo
+        run: |
+          git clone --depth 1 \
+            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            collector
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      - name: Pull k-line-collector image
+        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+
+      - name: Run repair
+        run: |
+          BROKER="${{ inputs.broker || 'all' }}"
+          mkdir -p /tmp/ctrader-output
+
+          ARGS="--mode repair --broker ${BROKER}"
+          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
+          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
+
+          docker run --rm \
+            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
+            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
+            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
+            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
+            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
+            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+            -v /tmp/ctrader-output:/app/data/forex-ctrader \
+            -v ${{ github.workspace }}/reports/forex/ctrader:/app/audit:ro \
+            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
+            python3 -m forex.ctrader.main $ARGS \
+              --audit-json /app/audit/ctrader_audit.json \
+              --output-json /app/data/forex-ctrader/repair_report.json
+
+      - name: Upload repair report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repair-report-${{ github.run_id }}
+          path: /tmp/ctrader-output/repair_report.json
+          retention-days: 7

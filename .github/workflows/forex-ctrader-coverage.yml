@@ -1,0 +1,165 @@
+name: Forex cTrader Coverage Discovery
+
+on:
+  workflow_dispatch:
+    inputs:
+      broker:
+        description: 'Broker (icmarkets / pepperstone / all)'
+        required: false
+        default: 'all'
+      symbols:
+        description: 'Comma-separated symbol override (leave empty for all)'
+        required: false
+        default: ''
+      timeframes:
+        description: 'Comma-separated timeframe override (leave empty for all)'
+        required: false
+        default: ''
+      since:
+        description: 'Coverage start date YYYY-MM-DD'
+        required: false
+        default: '2000-01-01'
+      force_restart:
+        description: 'Ignore existing state and restart'
+        required: false
+        default: 'false'
+      continuation_run_id:
+        description: 'Internal: original run ID for state cache restore'
+        required: false
+        default: ''
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+      pull-requests: write
+
+    env:
+      BROKER: ${{ inputs.broker }}
+      CACHE_KEY_PREFIX: forex-ctrader-coverage-state-${{ inputs.broker }}
+
+    steps:
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+
+      - name: Clone collector repo
+        run: |
+          git clone --depth 1 \
+            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            collector
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      - name: Pull k-line-collector image
+        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+
+      - name: Set run anchor
+        id: anchor
+        run: |
+          echo "started_at=$(date +%s)" >> $GITHUB_OUTPUT
+          RESTORE_ID="${{ inputs.continuation_run_id || github.run_id }}"
+          echo "restore_id=${RESTORE_ID}" >> $GITHUB_OUTPUT
+
+      - name: Restore state cache
+        if: inputs.force_restart != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ctrader-state
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.restore_id }}
+          restore-keys: |
+            ${{ env.CACHE_KEY_PREFIX }}-
+
+      - name: Run coverage discovery
+        run: |
+          mkdir -p /tmp/ctrader-output /tmp/ctrader-state
+
+          ARGS="--mode coverage --broker ${{ inputs.broker }} --deadline-minutes 315"
+          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
+          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
+          [ -n "${{ inputs.since }}" ]      && ARGS="$ARGS --since ${{ inputs.since }}"
+
+          docker run --rm \
+            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
+            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
+            -e SKIP_HF_UPLOAD=1 \
+            -e RUN_STARTED_AT=${{ steps.anchor.outputs.started_at }} \
+            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
+            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+            -v /tmp/ctrader-output:/app/data/forex-ctrader \
+            -v /tmp/ctrader-state:/app/state \
+            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
+            python3 -m forex.ctrader.main $ARGS \
+              --state-file /app/state/coverage_state.json \
+              --output-json /app/data/forex-ctrader/coverage_${{ inputs.broker }}.json
+
+      - name: Copy coverage output to reports
+        run: |
+          mkdir -p reports/forex/ctrader
+          if ls /tmp/ctrader-output/coverage_*.json 1>/dev/null 2>&1; then
+            cp /tmp/ctrader-output/coverage_*.json reports/forex/ctrader/
+          else
+            echo "No coverage_*.json found in output"
+          fi
+
+      - name: Save state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ctrader-state
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ github.run_id }}
+
+      - name: Delete old state caches
+        if: always()
+        run: |
+          gh cache list --key "${{ env.CACHE_KEY_PREFIX }}-" \
+            | grep -v "${{ github.run_id }}" \
+            | awk '{print $1}' \
+            | xargs -r gh cache delete || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check if more work needed
+        id: check
+        run: |
+          if [ -f /tmp/ctrader-output/ctrader_output.json ]; then
+            NEEDS_MORE=$(python3 -c \
+              "import json,sys; d=json.load(open('/tmp/ctrader-output/ctrader_output.json')); print(str(d.get('needs_more',False)).lower())")
+            echo "needs_more=${NEEDS_MORE}" >> $GITHUB_OUTPUT
+          else
+            echo "needs_more=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Trigger continuation
+        if: steps.check.outputs.needs_more == 'true'
+        run: |
+          gh workflow run forex-ctrader-coverage.yml \
+            --field broker="${{ inputs.broker }}" \
+            --field symbols="${{ inputs.symbols }}" \
+            --field timeframes="${{ inputs.timeframes }}" \
+            --field since="${{ inputs.since }}" \
+            --field continuation_run_id="${{ inputs.continuation_run_id || github.run_id }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create PR with coverage results
+        if: steps.check.outputs.needs_more == 'false'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.K_LINE_COLLECTOR_PAT }}
+          commit-message: "chore: update cTrader coverage results [skip ci]"
+          branch: "auto/ctrader-coverage-${{ github.run_id }}"
+          title: "chore: update cTrader coverage results"
+          body: |
+            Auto-generated by forex-ctrader-coverage workflow.
+            Broker: ${{ inputs.broker }}
+            Run ID: ${{ github.run_id }}
+          delete-branch: true
+          add-paths: |
+            reports/forex/ctrader/

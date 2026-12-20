@@ -1,9 +1,9 @@
 name: Forex K-line Collection
 
 on:
-  schedule:
-    # Tuesday-Saturday 05:00 UTC+8 = Monday-Friday 21:00 UTC
-    - cron: '0 21 * * 1-5'
+  # schedule:
+  #   # Tuesday-Saturday 05:00 UTC+8 = Monday-Friday 21:00 UTC
+  #   - cron: '0 21 * * 1-5'
   workflow_dispatch:
     inputs:
       broker:
@@ -188,11 +188,11 @@ jobs:
             -e FALLBACK_REPO_OWNER=${{ github.repository_owner }} \
             -e RUN_STARTED_AT=${{ steps.params.outputs.run_started_at }} \
             -e WORKFLOW_RUN_ID=${{ inputs.continuation_run_id || github.run_id }} \
-            -v ${{ github.workspace }}/collector/forex/credentials.enc.yaml:/opt/forex/credentials.enc.yaml:ro \
-            -v ${{ github.workspace }}/collector/forex/brokers.yaml:/opt/forex/brokers.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/credentials.enc.yaml:/opt/forex/mt5/credentials.enc.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/brokers.yaml:/opt/forex/mt5/brokers.yaml:ro \
             -v ${{ github.workspace }}/collector/forex/symbol_metadata.yaml:/opt/forex/symbol_metadata.yaml:ro \
-            -v ${{ github.workspace }}/collector/forex/symbols:/opt/forex/symbols:ro \
-            -v ${{ github.workspace }}/collector/forex/src:/opt/forex/src:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/symbols:/opt/forex/mt5/symbols:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/src:/opt/forex/mt5/src:ro \
             forex-mt5:latest
 
           echo "Container started. Waiting for noVNC..."
@@ -331,10 +331,10 @@ jobs:
           SKIP_HF_UPLOAD="${{ inputs.skip_hf_upload || 'false' }}"
 
           # Build command
-          CMD="wine /root/.wine/drive_c/Python312/python.exe /opt/forex/src/main.py"
+          CMD="wine /root/.wine/drive_c/Python312/python.exe /opt/forex/mt5/src/main.py"
           CMD="$CMD --mode $MODE --broker $BROKER"
           CMD="$CMD --data-dir /opt/data/forex"
-          CMD="$CMD --config-dir /opt/forex"
+          CMD="$CMD --config-dir /opt/forex/mt5"
           CMD="$CMD --symbols-dir /opt/reports/forex/symbols"
           CMD="$CMD --skip-symbol-export"
           CMD="$CMD --output-json /opt/data/collection_results.json"

@@ -28,7 +28,7 @@ jobs:
             collector
 
       - name: Build Docker image
-        working-directory: collector/forex/docker
+        working-directory: collector/forex/mt5/docker
         run: |
           docker build -t forex-mt5 .
 
@@ -47,8 +47,8 @@ jobs:
             -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
             -e HF_REPO_FOREX=${{ env.HF_REPO_FOREX }} \
             -e FALLBACK_REPO_OWNER=${{ github.repository_owner }} \
-            -v ${{ github.workspace }}/collector/forex/credentials.enc.yaml:/opt/forex/credentials.enc.yaml:ro \
-            -v ${{ github.workspace }}/collector/forex/brokers.yaml:/opt/forex/brokers.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/credentials.enc.yaml:/opt/forex/mt5/credentials.enc.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/brokers.yaml:/opt/forex/mt5/brokers.yaml:ro \
             forex-mt5
 
           echo "Container started. Waiting for noVNC..."

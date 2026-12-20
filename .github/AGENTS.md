@@ -307,6 +307,33 @@ k-line-collector/                   # Private repo (source code)
 
 ---
 
+### cTrader Workflows
+
+All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` image (no Wine, no SOPS).
+
+| Workflow | Trigger | Concurrency | Purpose |
+|----------|---------|-------------|---------|
+| `forex-ctrader-symbol-update.yml` | Manual | none | Export symbol list → PR |
+| `forex-ctrader-coverage.yml` | Manual | none | Find earliest data per symbol/TF → PR |
+| `forex-ctrader-backfill.yml` | Manual | no-cancel per broker | Historical backfill + self-trigger |
+| `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
+| `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
+| `forex-ctrader-repair.yml` | Manual + workflow_call from audit | none | Gap filling |
+
+**Key differences from MT5 workflows:**
+- Uses shared `k-line-collector:latest` image (no Wine, no dedicated image)
+- No `SOPS_AGE_KEY` required — OAuth2 credentials stored in Turso
+- No `keep_alive_minutes` / noVNC
+
+**Secrets required:** `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `HF_TOKEN_FOREX`, `HF_REPO_FOREX`
+
+**State cache keys:**
+- `forex-ctrader-backfill-state-{broker}-{run_id}`
+- `forex-ctrader-last-ts-{broker}-{run_id}`
+- `forex-ctrader-coverage-state-{broker}-{run_id}`
+
+---
+
 ## 4. TradingView Workflows
 
 ### tv-fx-kline-collection.yml
