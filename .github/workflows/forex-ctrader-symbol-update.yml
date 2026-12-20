@@ -64,9 +64,10 @@ jobs:
           fi
 
       - name: Create pull request
+        id: create-pull-request
         uses: peter-evans/create-pull-request@v7
         with:
-          token: ${{ secrets.K_LINE_COLLECTOR_PAT }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update cTrader symbol exports [skip ci]"
           branch: "auto/ctrader-symbol-update-${{ github.run_id }}"
           title: "chore: update cTrader symbol exports"
@@ -79,7 +80,11 @@ jobs:
 
       - name: Enable auto-merge
         if: steps.create-pull-request.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh pr merge --auto --squash \
+            "${{ steps.create-pull-request.outputs.pull-request-url }}"
           gh pr merge --auto --squash \
             "${{ steps.create-pull-request.outputs.pull-request-url }}"
         env:
