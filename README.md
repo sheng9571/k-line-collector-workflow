@@ -1,126 +1,102 @@
 # k-line-collector-workflow
 
-Public workflow repository for scheduling K-line data collection using the private `k-line-collector` Docker image.
+Public workflow repository for scheduling K-line data collection using private `k-line-collector` Docker images.
 
 ## Architecture
 
-This repo is **public** to leverage GitHub Actions free runner minutes (2000 min/month). All collector source code lives inside the private Docker image on ghcr.io — this repo contains only workflow YAML files.
+This repo is **public** to leverage GitHub Actions free runner minutes (2000 min/month). All collector source code lives inside private Docker images on ghcr.io — this repo contains only workflow YAML files and output reports.
+
+```
+k-line-collector-workflow/     ← Public (this repo)
+├── .github/workflows/         ← GitHub Actions definitions
+├── reports/                   ← Audit reports and symbol metadata
+└── scripts/                   ← Helper scripts
+
+k-line-collector/              ← Private (source code)
+├── crypto/                    ← Crypto collector
+├── forex/                     ← Forex collector (MT5)
+└── tv/                        ← TradingView collector
+```
 
 ## Workflows
 
-### Crypto Daily (`crypto-daily.yml`)
+### Crypto
 
-Runs automatically at **UTC 02:04** every day. Collects yesterday's data for all 30 symbols across 15 timeframes.
+| Workflow | Schedule | Description |
+|----------|----------|-------------|
+| [crypto-daily](/.github/workflows/crypto-daily.yml) | Daily UTC 02:04 | Collects yesterday's data for all 30 symbols × 15 timeframes |
+| [crypto-backfill](/.github/workflows/crypto-backfill.yml) | Manual | Historical backfill with 10 parallel batches |
+| [crypto-audit](/.github/workflows/crypto-audit.yml) | Sunday UTC 06:00 | Scans for missing candles, auto-triggers repair |
+| [crypto-repair](/.github/workflows/crypto-repair.yml) | Manual / Auto | Fills gaps via Binance REST API |
 
-- Trigger: `schedule` (cron) + manual `workflow_dispatch`
-- Duration: ~20-40 minutes
-- Mode: `daily` (gap detection + yesterday's archive)
+### Forex
 
-### Crypto Backfill (`crypto-backfill.yml`)
+| Workflow | Schedule | Description |
+|----------|----------|-------------|
+| [forex-kline-collection](/.github/workflows/forex-kline-collection.yml) | Mon-Fri UTC 21:00 | Daily/backfill collection via MetaTrader 5 |
+| [forex-symbol-update](/.github/workflows/forex-symbol-update.yml) | Manual | Updates broker symbol metadata and sessions |
+| [forex-poc](/.github/workflows/forex-poc.yml) | Manual | Interactive MT5 debugging via noVNC |
 
-Manual trigger only. Downloads full historical data from 2017 to present.
+### TradingView
 
-- Trigger: `workflow_dispatch` only
-- Duration: up to 5h 15min per batch (6 parallel batches)
-- Mode: `backfill` with `--deadline-minutes 315`
+| Workflow | Schedule | Description |
+|----------|----------|-------------|
+| [tv-fx-kline-collection](/.github/workflows/tv-fx-kline-collection.yml) | Manual | TradingView forex K-line collection |
+| [tv-symbol-check-forex](/.github/workflows/tv-symbol-check-forex.yml) | Saturday UTC 07:00 | Validates forex symbols on TradingView |
 
-#### Batches
+## Usage
 
-| Batch | Symbols |
-|-------|---------|
-| 1 | BTCUSDT, ETHUSDT, BNBUSDT, XRPUSDT, SOLUSDT |
-| 2 | TRXUSDT, DOGEUSDT, ZECUSDT, XLMUSDT, LINKUSDT |
-| 3 | LINKUSDT, ADAUSDT, BCHUSDT, GRAMUSDT, LTCUSDT |
-| 4 | SUIUSDT, HBARUSDT, AVAXUSDT, NEARUSDT, UNIUSDT |
-| 5 | DOTUSDT, AAVEUSDT, POLUSDT, ATOMUSDT, ALGOUSDT |
-| 6 | FILUSDT, INJUSDT, APTUSDT, SEIUSDT |
+### Crypto Daily (Automatic)
 
-#### Re-running remaining symbols
+Runs automatically every day at UTC 02:04. No action required.
 
-If a batch times out or fails, check the workflow warning for remaining symbols, then re-trigger with:
+### Crypto Backfill (Manual)
 
-- **batch**: the specific batch number (e.g., `3`)
-- **symbols**: the remaining symbols from the warning (e.g., `GRAMUSDT,LTCUSDT`)
+1. Go to Actions → Crypto Backfill → Run workflow
+2. Select batch (1-10) or "all" for parallel execution
+3. For specific symbols: enter comma-separated list (e.g., `BTCUSDT,ETHUSDT`)
 
-### Crypto Audit (`crypto-audit.yml`)
+### Crypto Audit + Repair
 
-Weekly integrity check. Scans all parquet data on HuggingFace for missing K-line candles and generates gap reports.
+Runs automatically every Sunday. To run manually:
 
-- Trigger: `schedule` (every Sunday UTC 06:00) + manual `workflow_dispatch`
-- Duration: ~30-90 minutes (reads all shards, checks timestamp continuity)
-- Output: `reports/crypto/audit.json` + `reports/crypto/REPORTS.md`
-- Auto-commits results back to this repo
+1. Actions → Crypto Audit → Run workflow
+2. After completion, check `reports/crypto/audit.json` for gaps
+3. Repair is auto-triggered; or run manually with specific symbols/timeframes
 
-Reports track:
-- Expected vs actual candle count per symbol/timeframe
-- Coverage percentage
-- Consolidated gap ranges (continuous missing periods merged)
+### Forex Collection
 
-See [reports/REPORTS.md](reports/REPORTS.md) for the latest audit results.
+**Daily mode (scheduled):** Runs Mon-Fri, collects incremental updates.
 
-### Crypto Repair (`crypto-repair.yml`)
+**Backfill mode (manual):**
+1. Actions → Forex K-line Collection → Run workflow
+2. Set `mode: backfill`, select broker
+3. Optionally specify symbols/timeframes
 
-Manual trigger only. Fills gaps in historical data using Binance REST API.
+**Symbol update:**
+1. Actions → Forex Symbol Update → Run workflow
+2. PR is created automatically with updated metadata
 
-- Trigger: `workflow_dispatch` only
-- Duration: ~5-15 minutes (depends on gap count)
-- Mode: `repair` (reads gaps from HF, fills via REST API)
+### TradingView Collection
 
-#### Inputs
+1. Actions → TV FX K-line Collection → Run workflow
+2. Configure mode, config file, symbols/timeframes as needed
 
-| Input | Description | Default |
-|-------|-------------|---------|
-| `symbols` | Comma-separated symbols to repair (empty = all) | all |
-| `timeframes` | Comma-separated timeframes to repair (empty = all) | all |
-
-#### How it works
-
-1. Scans HuggingFace parquet files for gaps (missing candles)
-2. For each gap, attempts to fetch data from Binance REST API (`/api/v3/klines`)
-3. Writes repaired data to local parquet files
-4. Outputs `repair_report.json` with statistics
-
-#### Rate Limits
-
-Binance REST API limits: ~1200 requests/minute (6000 weight, 5 weight per 1000-limit request).
-Repair typically uses <500 requests total, well within limits.
-
-#### Recommended workflow
-
-1. Run `crypto-audit` to identify gaps
-2. Run `crypto-repair` to fill gaps via API
-3. Run `crypto-audit` again to verify gaps are filled
-
-## Report Structure
-
-Audit reports follow a hierarchical structure designed to scale across multiple markets (crypto, forex, stock).
+## Reports
 
 ```
 reports/
-├── REPORTS.md              # Root summary table with links to each market
+├── REPORTS.md              # Root summary
 ├── crypto/
-│   ├── audit.json          # Machine-readable audit data
-│   └── REPORTS.md          # Human-readable crypto details
-├── forex/                   # (future)
-│   ├── audit.json
-│   └── REPORTS.md
-└── stock/                   # (future)
-    ├── _summary.json        # Per-region summary (stock has many regions)
-    ├── {REGION}.json        # Per-region details (US.json, JP.json, etc.)
-    └── REPORTS.md
+│   └── audit.json          # Crypto gap audit data
+└── forex/
+    └── symbols/
+        ├── pepperstone.json   # Pepperstone symbol metadata
+        ├── capitalcom.json    # Capital.com symbol metadata
+        └── tv.json            # TradingView symbol info
 ```
 
-### Design Principles
-
-1. **Root `reports/REPORTS.md`**: One-line-per-market summary table with links
-2. **Per-market `REPORTS.md`**: Full details for that market (coverage table, gap details, all-clear list)
-3. **`audit.json`**: Machine-readable data for CI/automation
-4. **Small markets (crypto, forex)**: Single `audit.json` per market
-5. **Large markets (stock)**: Split by region to avoid huge files (40+ regions × 100+ symbols each)
-
-### JSON Schema
-
-Each `audit.json` follows this structure:
+### Audit JSON Schema
 
 ```json
 {
@@ -129,40 +105,73 @@ Each `audit.json` follows this structure:
   "audited_at": "2026-07-31T12:00:00Z",
   "symbols_audited": 29,
   "timeframes_audited": 15,
-  "total_storage": {
-    "shard_count": 1234,
-    "total_bytes": 12345678,
-    "total_human": "11.8 MB"
-  },
   "results": [
     {
       "symbol": "BTCUSDT",
       "timeframe": "1m",
       "coverage_pct": 99.95,
       "missing_count": 5,
-      "shard_count": 90,
-      "total_bytes": 400000
+      "gaps": [{"start": "...", "end": "..."}]
     }
   ]
 }
 ```
 
-### Adding a New Market Audit
+## Symbols
 
-When implementing forex or stock audit:
+### Crypto (30 symbols)
 
-1. Create `{market}-audit.yml` workflow
-2. Output to `reports/{market}/audit.json` and `reports/{market}/REPORTS.md`
-3. Update `reports/REPORTS.md` to include the new market row (each audit regenerates this file)
-4. For large markets (stock), split into `{REGION}.json` files with a `_summary.json`
+BTCUSDT, ETHUSDT, BNBUSDT, XRPUSDT, SOLUSDT, TRXUSDT, DOGEUSDT, ZECUSDT, XLMUSDT, LINKUSDT, ADAUSDT, BCHUSDT, GRAMUSDT, LTCUSDT, SUIUSDT, HBARUSDT, AVAXUSDT, NEARUSDT, UNIUSDT, DOTUSDT, AAVEUSDT, POLUSDT, ATOMUSDT, ALGOUSDT, FILUSDT, INJUSDT, APTUSDT, SEIUSDT
 
-## Monthly Budget Estimate
+### Crypto Timeframes (15)
 
-| Workflow | Frequency | Est. per run | Monthly total |
-|----------|-----------|-------------|---------------|
-| crypto-daily | 30x/month | ~30 min | ~900 min |
-| crypto-backfill | ad-hoc | ~5h per batch | as needed |
-| crypto-audit | 4x/month | ~60 min | ~240 min |
-| crypto-repair | ad-hoc | ~10 min | as needed |
+1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h, 1d, 3d, 1w, 1M
 
-Total steady-state: ~1140 min/month (well within 2000 min free tier).
+### Forex Timeframes (15 native MT5)
+
+1min, 3min, 5min, 10min, 15min, 30min, 1h, 2h, 4h, 6h, 8h, 12h, D1, W1, M1
+
+### Forex Brokers
+
+| Broker | MT5 Server | Symbol Count |
+|--------|------------|--------------|
+| Pepperstone | Pepperstone-Demo | ~100+ |
+| Capital.com | Capital.ComBah-Demo | ~100+ |
+
+## Monthly Budget
+
+| Workflow | Frequency | Est. per run | Monthly |
+|----------|-----------|--------------|---------|
+| crypto-daily | 30x | ~30 min | ~900 min |
+| crypto-audit | 4x | ~60 min | ~240 min |
+| crypto-repair | 4x | ~10 min | ~40 min |
+| forex-kline-collection | 20x | ~60 min | ~1200 min |
+| tv-symbol-check-forex | 4x | ~15 min | ~60 min |
+
+**Total:** ~2440 min/month
+
+GitHub Actions free tier: 2000 min/month for public repos.
+
+## Troubleshooting
+
+### Backfill batch times out
+
+Check workflow warning for remaining symbols, re-run with:
+- `batch`: specific batch number
+- `symbols`: remaining symbols from warning
+
+### Forex MT5 login fails
+
+1. Run `forex-poc` workflow with `keep_alive_minutes: 45`
+2. Access noVNC via OneTimeSecret link
+3. Debug MT5 login manually
+
+### Cache issues
+
+Set `force_restart: true` to ignore existing state and start fresh.
+
+## See Also
+
+- [.github/README.md](/.github/README.md) — Workflow technical details
+- [.github/AGENTS.md](/.github/AGENTS.md) — Agent & maintainer guide
+- [reports/REPORTS.md](/reports/REPORTS.md) — Latest audit results
