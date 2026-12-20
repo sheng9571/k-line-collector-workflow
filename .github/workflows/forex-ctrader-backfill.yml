@@ -1,0 +1,150 @@
+name: Forex cTrader Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      broker:
+        description: 'Broker'
+        required: false
+        default: 'icmarkets'
+        type: choice
+        options:
+          - icmarkets
+          - pepperstone
+          - all
+      symbols:
+        description: 'Comma-separated symbol override (leave empty for all)'
+        required: false
+        default: ''
+      timeframes:
+        description: 'Comma-separated timeframe override (leave empty for all)'
+        required: false
+        default: ''
+      force_restart:
+        description: 'Ignore existing state and restart'
+        required: false
+        default: 'false'
+      continuation_run_id:
+        description: 'Internal: original run ID for state cache restore'
+        required: false
+        default: ''
+
+concurrency:
+  group: forex-ctrader-backfill-${{ inputs.broker }}
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    env:
+      BROKER: ${{ inputs.broker }}
+      CACHE_KEY_PREFIX: forex-ctrader-backfill-state-${{ inputs.broker }}
+
+    steps:
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+
+      - name: Clone collector repo
+        run: |
+          git clone --depth 1 \
+            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            collector
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      - name: Pull k-line-collector image
+        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+
+      - name: Set run anchor
+        id: anchor
+        run: |
+          echo "started_at=$(date +%s)" >> $GITHUB_OUTPUT
+          RESTORE_ID="${{ inputs.continuation_run_id || github.run_id }}"
+          echo "restore_id=${RESTORE_ID}" >> $GITHUB_OUTPUT
+
+      - name: Restore state cache
+        if: inputs.force_restart != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ctrader-state
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.restore_id }}
+          restore-keys: |
+            ${{ env.CACHE_KEY_PREFIX }}-
+
+      - name: Copy state into container mount
+        run: mkdir -p /tmp/ctrader-state /tmp/ctrader-output
+
+      - name: Run backfill
+        run: |
+          ARGS="--mode backfill --broker ${{ inputs.broker }} --deadline-minutes 315"
+          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
+          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
+
+          docker run --rm \
+            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
+            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
+            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
+            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
+            -e RUN_STARTED_AT=${{ steps.anchor.outputs.started_at }} \
+            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
+            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+            -v /tmp/ctrader-output:/app/data/forex-ctrader \
+            -v /tmp/ctrader-state:/app/state \
+            -v ${{ github.workspace }}/reports/forex/ctrader:/app/coverage:ro \
+            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
+            python3 -m forex.ctrader.main $ARGS \
+              --state-file /app/state/ctrader_run_state.json \
+              --output-json /app/data/forex-ctrader/ctrader_output.json
+
+      - name: Copy state out
+        if: always()
+        run: |
+          if [ -f /tmp/ctrader-output/ctrader_run_state.json ]; then
+            cp /tmp/ctrader-output/ctrader_run_state.json /tmp/ctrader-state/ || true
+          fi
+
+      - name: Save state cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ctrader-state
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ github.run_id }}
+
+      - name: Delete old state caches
+        if: always()
+        run: |
+          gh cache list --key "${{ env.CACHE_KEY_PREFIX }}-" \
+            | grep -v "${{ github.run_id }}" \
+            | awk '{print $1}' \
+            | xargs -r gh cache delete || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check if more work needed
+        id: check
+        run: |
+          if [ -f /tmp/ctrader-output/ctrader_output.json ]; then
+            NEEDS_MORE=$(python3 -c \
+              "import json,sys; d=json.load(open('/tmp/ctrader-output/ctrader_output.json')); print(str(d.get('needs_more',False)).lower())")
+            echo "needs_more=${NEEDS_MORE}" >> $GITHUB_OUTPUT
+          else
+            echo "needs_more=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Trigger continuation
+        if: steps.check.outputs.needs_more == 'true'
+        run: |
+          gh workflow run forex-ctrader-backfill.yml \
+            --field broker="${{ inputs.broker }}" \
+            --field symbols="${{ inputs.symbols }}" \
+            --field timeframes="${{ inputs.timeframes }}" \
+            --field continuation_run_id="${{ inputs.continuation_run_id || github.run_id }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -94,9 +94,9 @@ jobs:
             -e DISPLAY=:99 \
             -e RUN_MODE=interactive \
             -e SOPS_AGE_KEY=${{ secrets.SOPS_AGE_KEY }} \
-            -v ${{ github.workspace }}/collector/forex/credentials.enc.yaml:/opt/forex/credentials.enc.yaml:ro \
-            -v ${{ github.workspace }}/collector/forex/brokers.yaml:/opt/forex/brokers.yaml:ro \
-            -v ${{ github.workspace }}/collector/forex/src:/opt/forex/src:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/credentials.enc.yaml:/opt/forex/mt5/credentials.enc.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/brokers.yaml:/opt/forex/mt5/brokers.yaml:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/src:/opt/forex/mt5/src:ro \
             forex-mt5:latest
 
           echo "Container started. Waiting for noVNC..."
@@ -247,11 +247,11 @@ jobs:
             docker exec forex-collector bash -c "
               source /usr/local/bin/decrypt-credentials.sh
               wine /root/.wine/drive_c/Python312/python.exe \
-                /opt/forex/src/main.py \
+                /opt/forex/mt5/src/main.py \
                 --broker $BROKER \
                 --export-only \
                 --symbols-dir /opt/reports/forex/symbols \
-                --config-dir /opt/forex
+                --config-dir /opt/forex/mt5
               wineserver -k || true
             " || echo "::warning::Symbol metadata export failed for $BROKER (continuing)"
 
@@ -263,7 +263,7 @@ jobs:
             docker exec forex-collector bash -c "
               source /usr/local/bin/decrypt-credentials.sh
               wine /root/.wine/drive_c/Python312/python.exe \
-                /opt/forex/src/run_export_sessions.py \
+                /opt/forex/mt5/src/run_export_sessions.py \
                 --broker $BROKER \
                 --broker-name $BROKER \
                 --server $SERVER \
@@ -291,7 +291,7 @@ jobs:
 
       - name: Merge session data into symbols
         run: |
-          if [ ! -f collector/forex/src/merge_sessions.py ]; then
+          if [ ! -f collector/forex/mt5/src/merge_sessions.py ]; then
             echo "::warning::merge_sessions.py not found, skipping merge"
             exit 0
           fi
@@ -305,7 +305,7 @@ jobs:
           echo "Found $SESSION_COUNT session file(s), merging..."
           # --delete-session-source removes {broker}_symbol_sessions_server.json
           # after a successful merge so only {broker}.json is committed.
-          python3 collector/forex/src/merge_sessions.py reports/forex/symbols/ \
+          python3 collector/forex/mt5/src/merge_sessions.py reports/forex/symbols/ \
             --delete-session-source
 
           echo ""

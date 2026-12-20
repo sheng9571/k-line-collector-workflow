@@ -113,7 +113,7 @@ jobs:
             -e TV_SIGNATURE=${{ secrets.TV_SIGNATURE }} \
             -e OUTPUT_DIR=/app/output \
             -e STATE_DIR=/app/state \
-            -v ${{ github.workspace }}/collector/forex/symbols:/forex/symbols:ro \
+            -v ${{ github.workspace }}/collector/forex/mt5/symbols:/forex/symbols:ro \
             -v ${{ github.workspace }}/collector/crypto/symbols:/crypto/symbols:ro \
             -v ${{ github.workspace }}/collector/stock/symbols:/stock/symbols:ro \
             -v ${{ github.workspace }}/output:/app/output \

@@ -77,16 +77,33 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 | `forex-kline-collection.yml` | Cron Mon-Fri UTC 21:00 | per broker/mode | MT5 K-line collection |
 | `forex-symbol-update.yml` | Manual | none | Update symbol metadata, create PR |
 | `forex-poc.yml` | Manual | none | Interactive MT5 debugging via noVNC |
+| `forex-ctrader-symbol-update.yml` | Manual | none | Export cTrader symbol list, create PR |
+| `forex-ctrader-coverage.yml` | Manual | none | Find earliest data per symbol/TF |
+| `forex-ctrader-backfill.yml` | Manual | no-cancel per broker | Historical backfill |
+| `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
+| `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
+| `forex-ctrader-repair.yml` | Manual + workflow_call from audit | none | Gap filling |
 
 **Data flow:**
 ```
 MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 ```
 
-**State management:**
+**State management (MT5):**
 - `forex-daily-state-{broker}` — Daily mode state
 - `forex-backfill-state-{broker}` — Backfill mode state
 - `forex-backfill-state-manually` — Manual single-symbol state
+
+**cTrader state management:**
+- `forex-ctrader-backfill-state-{broker}-{run_id}` — Backfill resume state
+- `forex-ctrader-last-ts-{broker}-{run_id}` — Daily last-ts cache
+- `forex-ctrader-coverage-state-{broker}-{run_id}` — Coverage discovery state
+
+**cTrader secrets:**
+- `TURSO_DATABASE_URL` — Turso database URL (cTrader token storage)
+- `TURSO_AUTH_TOKEN` — Turso auth token
+- `HF_TOKEN_FOREX` — HuggingFace write token (shared with MT5)
+- `HF_REPO_FOREX` — HuggingFace repo ID (shared with MT5)
 
 **Continuation mechanism:**
 When approaching GitHub's 6-hour limit, the collector sets `needs_more=true` in output, triggering a new workflow run with the same parameters after a 30-second delay.

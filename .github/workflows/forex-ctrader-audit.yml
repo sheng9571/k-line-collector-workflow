@@ -1,0 +1,78 @@
+name: Forex cTrader Audit
+
+on:
+  schedule:
+    - cron: '0 8 * * 0'  # Sunday 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      broker:
+        description: 'Broker (icmarkets / pepperstone / all)'
+        required: false
+        default: 'all'
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+
+      - name: Clone collector repo
+        run: |
+          git clone --depth 1 \
+            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            collector
+
+      - name: Login to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_PAT }}
+
+      - name: Pull k-line-collector image
+        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+
+      - name: Run audit
+        run: |
+          BROKER="${{ inputs.broker || 'all' }}"
+          mkdir -p /tmp/ctrader-audit
+
+          docker run --rm \
+            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
+            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
+            -e SKIP_HF_UPLOAD=1 \
+            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
+            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+            -v /tmp/ctrader-audit:/app/data/forex-ctrader/audit \
+            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
+            python3 -m forex.ctrader.main \
+              --mode audit \
+              --broker "${BROKER}" \
+              --audit-output-dir /app/data/forex-ctrader/audit
+
+      - name: Copy audit output to reports
+        run: |
+          mkdir -p reports/forex/ctrader
+          if [ -f /tmp/ctrader-audit/ctrader_audit.json ]; then
+            cp /tmp/ctrader-audit/ctrader_audit.json reports/forex/ctrader/ctrader_audit.json
+          fi
+
+      - name: Commit and push audit results
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add reports/forex/ctrader/ctrader_audit.json || true
+          git diff --staged --quiet || \
+            git commit -m "chore: update cTrader audit results [skip ci]"
+          git push
+
+      - name: Trigger repair workflow
+        run: |
+          gh workflow run forex-ctrader-repair.yml \
+            --field broker="${{ inputs.broker || 'all' }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

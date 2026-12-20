@@ -13,6 +13,8 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 | Forex Collection | `forex-kline-collection.yml` | Mon-Fri UTC 21:00 | Daily/backfill forex via MT5 |
 | Forex Symbol Update | `forex-symbol-update.yml` | Manual | Updates broker symbol metadata |
 | Forex PoC | `forex-poc.yml` | Manual | Interactive MT5 debugging via noVNC |
+| Forex cTrader Daily | _(planned)_ | — | cTrader daily collection |
+| Forex cTrader Backfill | _(planned)_ | — | cTrader historical backfill |
 | TV FX Collection | `tv-fx-kline-collection.yml` | Manual | TradingView forex collection |
 | TV Symbol Check | `tv-symbol-check-forex.yml` | Saturday UTC 07:00 | Validates forex symbols on TradingView |
 
