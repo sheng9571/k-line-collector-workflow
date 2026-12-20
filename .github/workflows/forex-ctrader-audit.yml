@@ -43,7 +43,6 @@ jobs:
           chmod 777 /tmp/ctrader-audit
 
           docker run --rm \
-            --user $(id -u):$(id -g) \
             -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
             -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
             -e SKIP_HF_UPLOAD=1 \

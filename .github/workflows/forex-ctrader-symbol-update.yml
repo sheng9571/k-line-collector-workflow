@@ -60,8 +60,8 @@ jobs:
       - name: Copy symbol exports to reports
         run: |
           mkdir -p reports/forex/ctrader
-          if ls /tmp/ctrader-output/symbol_exports/*.json 1>/dev/null 2>&1; then
-            cp /tmp/ctrader-output/symbol_exports/*.json reports/forex/ctrader/
+          if ls /tmp/ctrader-output/*.json 1>/dev/null 2>&1; then
+            cp /tmp/ctrader-output/*.json reports/forex/ctrader/
           fi
 
       - name: Create pull request
