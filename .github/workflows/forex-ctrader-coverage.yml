@@ -35,6 +35,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
 
     env:
       BROKER: ${{ inputs.broker }}
@@ -167,7 +168,7 @@ jobs:
         if: steps.check.outputs.needs_more == 'false'
         uses: peter-evans/create-pull-request@v7
         with:
-          token: ${{ secrets.K_LINE_COLLECTOR_PAT }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update cTrader coverage results [skip ci]"
           branch: "auto/ctrader-coverage-${{ github.run_id }}"
           title: "chore: update cTrader coverage results"
