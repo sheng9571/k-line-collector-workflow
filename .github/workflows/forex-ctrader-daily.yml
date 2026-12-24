@@ -36,6 +36,9 @@ jobs:
   daily:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write
 
     env:
       BROKER: ${{ inputs.broker || 'all' }}
