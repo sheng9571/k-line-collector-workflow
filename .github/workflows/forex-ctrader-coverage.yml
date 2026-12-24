@@ -4,8 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker (icmarkets / pepperstone / all)'
+        description: 'Broker'
         required: false
+        type: choice
+        options:
+          - all
+          - icmarkets
+          - pepperstone
         default: 'all'
       symbols:
         description: 'Comma-separated symbol override (leave empty for all)'
@@ -15,26 +20,26 @@ on:
         description: 'Comma-separated timeframe override (leave empty for all)'
         required: false
         default: ''
-      since:
-        description: 'Coverage start date YYYY-MM-DD'
-        required: false
-        default: '2000-01-01'
       force_restart:
-        description: 'Ignore existing state and restart'
+        description: 'Ignore existing chain state and restart'
         required: false
         default: 'false'
       continuation_run_id:
-        description: 'Internal: original run ID for state cache restore'
+        description: 'Internal: first run ID of the chain (state cache restore)'
         required: false
         default: ''
       probe_only:
         description: 'Run the request-limit diagnostic probe only (uploads artifact, no PR)'
         required: false
         default: 'false'
-      collector_ref:
-        description: 'Collector repo branch or tag to clone'
+      deadline_minutes:
+        description: 'Temporary: collector time budget in minutes (1-315)'
         required: false
-        default: 'main'
+        default: '315'
+
+concurrency:
+  group: forex-ctrader-coverage
+  cancel-in-progress: false
 
 jobs:
   coverage:
@@ -50,25 +55,36 @@ jobs:
       CACHE_KEY_PREFIX: forex-ctrader-coverage-state-${{ inputs.broker }}
       IN_SYMBOLS: ${{ inputs.symbols }}
       IN_TIMEFRAMES: ${{ inputs.timeframes }}
-      IN_SINCE: ${{ inputs.since }}
       IN_FORCE_RESTART: ${{ inputs.force_restart }}
       IN_CONTINUATION_RUN_ID: ${{ inputs.continuation_run_id }}
       PROBE_ONLY: ${{ inputs.probe_only }}
-      COLLECTOR_REF: ${{ inputs.collector_ref }}
+      DEADLINE_MINUTES: ${{ inputs.deadline_minutes }}
 
     steps:
       - name: Validate inputs
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          [[ "$BROKER" =~ ^[a-z0-9_-]+$ ]] || fail "invalid broker"
+          case "$BROKER" in icmarkets|pepperstone|all) ;; *) fail "invalid broker" ;; esac
           [[ -z "$IN_SYMBOLS" || "$IN_SYMBOLS" =~ ^[A-Za-z0-9._,-]+$ ]] || fail "invalid symbols"
           [[ -z "$IN_TIMEFRAMES" || "$IN_TIMEFRAMES" =~ ^[A-Z0-9,]+$ ]] || fail "invalid timeframes"
-          [[ -z "$IN_SINCE" || "$IN_SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || fail "invalid since"
           [[ "$IN_FORCE_RESTART" == "true" || "$IN_FORCE_RESTART" == "false" ]] || fail "force_restart must be true or false"
           [[ -z "$IN_CONTINUATION_RUN_ID" || "$IN_CONTINUATION_RUN_ID" =~ ^[0-9]+$ ]] || fail "invalid continuation_run_id"
           [[ "$PROBE_ONLY" == "true" || "$PROBE_ONLY" == "false" ]] || fail "probe_only must be true or false"
-          [[ "$COLLECTOR_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "invalid collector_ref"
-          [[ "$COLLECTOR_REF" != -* && "$COLLECTOR_REF" != *..* ]] || fail "invalid collector_ref"
+          [[ "$DEADLINE_MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] || fail "deadline_minutes must be an integer 1-315"
+          (( DEADLINE_MINUTES >= 1 && DEADLINE_MINUTES <= 315 )) || fail "deadline_minutes must be an integer 1-315"
+
+      - name: Refuse new chain while a coverage PR is open
+        if: inputs.continuation_run_id == '' && inputs.probe_only != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OPEN=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 200 \
+            --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("auto/ctrader-coverage-"))] | map(.headRefName) | join(" ")')
+          if [ -n "$OPEN" ]; then
+            echo "::error::Open coverage PR(s) exist (${OPEN}). Merge or close them before starting a new coverage chain."
+            exit 1
+          fi
 
       - name: Checkout workflow repo
         uses: actions/checkout@v4
@@ -77,7 +93,7 @@ jobs:
         env:
           K_LINE_COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 --branch "$COLLECTOR_REF" \
+          git clone --depth 1 --branch main \
             "https://x-access-token:${K_LINE_COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
@@ -97,17 +113,16 @@ jobs:
         id: anchor
         run: |
           echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
-          RESTORE_ID="${IN_CONTINUATION_RUN_ID:-$GITHUB_RUN_ID}"
-          echo "restore_id=${RESTORE_ID}" >> "$GITHUB_OUTPUT"
+          echo "chain_id=${IN_CONTINUATION_RUN_ID:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Restore state cache
-        if: inputs.force_restart != 'true' && inputs.probe_only != 'true'
+        if: inputs.continuation_run_id != '' && inputs.force_restart != 'true' && inputs.probe_only != 'true'
         uses: actions/cache/restore@v4
         with:
           path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.restore_id }}
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-${{ inputs.continuation_run_id }}
           restore-keys: |
-            ${{ env.CACHE_KEY_PREFIX }}-
+            ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-
 
       - name: Run coverage discovery
         env:
@@ -117,18 +132,18 @@ jobs:
           RUN_STARTED_AT: ${{ steps.anchor.outputs.started_at }}
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: |
-          mkdir -p /tmp/ctrader-output /tmp/ctrader-state
+          mkdir -p /tmp/ctrader-output /tmp/ctrader-state "$GITHUB_WORKSPACE/reports/forex/ctrader"
           chmod 777 /tmp/ctrader-output /tmp/ctrader-state
 
-          ARGS=(--broker "$BROKER" --deadline-minutes 315)
+          ARGS=(--broker "$BROKER" --deadline-minutes "$DEADLINE_MINUTES")
           [ -n "$IN_SYMBOLS" ]    && ARGS+=(--symbols "$IN_SYMBOLS")
           [ -n "$IN_TIMEFRAMES" ] && ARGS+=(--timeframes "$IN_TIMEFRAMES")
-          [ -n "$IN_SINCE" ]      && ARGS+=(--since "$IN_SINCE")
           if [ "$PROBE_ONLY" = "true" ]; then
             ARGS+=(--probe)
           else
-            ARGS+=(--state-file /app/state/coverage_state.json
-                   --output-json "/app/data/forex-ctrader/coverage_${BROKER}.json")
+            # Output goes to the default {data-dir}/coverage_{broker}.json per broker.
+            # For broker=all the collector writes coverage_state.<broker>.json next to this file.
+            ARGS+=(--state-file /app/state/coverage_state.json)
           fi
 
           docker run --rm \
@@ -138,6 +153,7 @@ jobs:
             -e RUN_STARTED_AT \
             -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
             -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+            -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/coverage:ro" \
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
             -v /tmp/ctrader-state:/app/state \
             "$IMAGE" \
@@ -157,11 +173,16 @@ jobs:
           retention-days: 30
 
       - name: Copy coverage output to reports
-        if: inputs.probe_only != 'true'
+        if: always() && inputs.probe_only != 'true'
         run: |
           mkdir -p reports/forex/ctrader
-          if ls /tmp/ctrader-output/coverage_*.json 1>/dev/null 2>&1; then
-            cp /tmp/ctrader-output/coverage_*.json reports/forex/ctrader/
+          # Top-level glob only: probe/ and state files are never copied.
+          shopt -s nullglob
+          FILES=(/tmp/ctrader-output/coverage_*.json)
+          if [ ${#FILES[@]} -gt 0 ]; then
+            # Output dirs are chmod 777 above; do not carry that mode into the repo (644).
+            cp --no-preserve=mode -- "${FILES[@]}" reports/forex/ctrader/
+            printf 'Copied: %s\n' "${FILES[@]}"
           else
             echo "No coverage_*.json found in output"
           fi
@@ -171,7 +192,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ github.run_id }}
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-${{ github.run_id }}
 
       - name: Delete old state caches
         if: always() && inputs.probe_only != 'true'
@@ -183,44 +204,137 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check if more work needed
+      - name: Check result and write report
         id: check
-        if: inputs.probe_only != 'true'
+        if: always() && inputs.probe_only != 'true'
+        env:
+          SIGNAL_FILE: /tmp/ctrader-output/ctrader_output.json
+          REPORT_FILE: /tmp/ctrader-report.md
         run: |
-          if [ -f /tmp/ctrader-output/ctrader_output.json ]; then
-            NEEDS_MORE=$(python3 -c \
-              "import json,sys; d=json.load(open('/tmp/ctrader-output/ctrader_output.json')); print(str(d.get('needs_more',False)).lower())")
-            echo "needs_more=${NEEDS_MORE}" >> "$GITHUB_OUTPUT"
-          else
-            echo "needs_more=false" >> "$GITHUB_OUTPUT"
-          fi
+          python3 -I - <<'PY'
+          import json, os
+
+          signal_file = os.environ["SIGNAL_FILE"]
+          report_file = os.environ["REPORT_FILE"]
+          broker = os.environ.get("BROKER", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          chain_id = os.environ.get("IN_CONTINUATION_RUN_ID") or run_id
+
+          def cell(v):
+              return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+          data, problem = None, None
+          try:
+              with open(signal_file, encoding="utf-8") as f:
+                  data = json.load(f)
+              if not isinstance(data, dict):
+                  problem = "ctrader_output.json is not an object"
+          except FileNotFoundError:
+              problem = "ctrader_output.json not found"
+          except (OSError, ValueError) as exc:
+              problem = f"ctrader_output.json unreadable ({type(exc).__name__})"
+
+          if problem:
+              needs_more, fatal, summary, kept_items = False, True, {}, []
+              print(f"::error::{problem}; treating as fatal (no continuation, no PR)")
+          else:
+              needs_more = data.get("needs_more") is True
+              fatal = data.get("fatal") is not False
+              summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+              kept_items = data.get("kept_items") if isinstance(data.get("kept_items"), list) else []
+
+          def num(k):
+              try:
+                  return int(summary.get(k, 0) or 0)
+              except (TypeError, ValueError):
+                  return 0
+
+          errors = num("error")
+          kept = len(kept_items)
+
+          lines = [
+              "Auto-generated by forex-ctrader-coverage workflow.",
+              "",
+              f"- Broker: {broker}",
+              f"- Run ID: {run_id}",
+              f"- Chain ID: {chain_id}",
+              f"- needs_more: {str(needs_more).lower()}, fatal: {str(fatal).lower()}",
+              "",
+              "### Summary",
+              "",
+              "| found | not_found | error | pending | stale | kept |",
+              "|---|---|---|---|---|---|",
+              "| " + " | ".join(cell(num(k)) for k in
+                                ("found", "not_found", "error", "pending", "stale", "kept")) + " |",
+              "",
+              f"### Kept items ({kept})",
+              "",
+          ]
+          if kept_items:
+              lines += ["Existing results kept; the new result was not applied.", "",
+                        "| broker | symbol | timeframe | new status | reason |",
+                        "|---|---|---|---|---|"]
+              for it in kept_items:
+                  it = it if isinstance(it, dict) else {}
+                  lines.append("| " + " | ".join(cell(it.get(k)) for k in
+                               ("broker", "symbol", "timeframe", "status", "reason")) + " |")
+          else:
+              lines.append("None.")
+          if problem:
+              lines += ["", f"**{problem}**"]
+          report = "\n".join(lines) + "\n"
+
+          with open(report_file, "w", encoding="utf-8") as f:
+              f.write(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## cTrader coverage\n\n" + report)
+
+          if errors > 0:
+              print(f"::warning::Coverage finished with {errors} error item(s); see the step summary")
+          if kept > 0:
+              print(f"::warning::{kept} existing result(s) kept instead of being overwritten; see the step summary")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"needs_more={str(needs_more).lower()}\n")
+              f.write(f"fatal={str(fatal).lower()}\n")
+              f.write(f"kept={kept}\n")
+          PY
 
       - name: Trigger continuation
-        if: steps.check.outputs.needs_more == 'true' && inputs.probe_only != 'true'
+        if: steps.check.outputs.needs_more == 'true' && steps.check.outputs.fatal == 'false' && inputs.probe_only != 'true'
         run: |
+          # force_restart is not forwarded as true: the continuation must restore the chain state.
           gh workflow run forex-ctrader-coverage.yml \
             --ref "$GITHUB_REF_NAME" \
             --field broker="$BROKER" \
             --field symbols="$IN_SYMBOLS" \
             --field timeframes="$IN_TIMEFRAMES" \
-            --field since="$IN_SINCE" \
-            --field collector_ref="$COLLECTOR_REF" \
+            --field force_restart=false \
+            --field probe_only=false \
+            --field deadline_minutes="$DEADLINE_MINUTES" \
             --field continuation_run_id="${IN_CONTINUATION_RUN_ID:-$GITHUB_RUN_ID}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create PR with coverage results
-        if: steps.check.outputs.needs_more == 'false' && inputs.probe_only != 'true'
+        id: create-pull-request
+        if: steps.check.outputs.needs_more == 'false' && steps.check.outputs.fatal == 'false' && inputs.probe_only != 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update cTrader coverage results [skip ci]"
           branch: "auto/ctrader-coverage-${{ github.run_id }}"
-          title: "chore: update cTrader coverage results"
-          body: |
-            Auto-generated by forex-ctrader-coverage workflow.
-            Broker: ${{ inputs.broker }}
-            Run ID: ${{ github.run_id }}
+          title: "chore: update cTrader coverage results (${{ inputs.broker }})"
+          body-path: /tmp/ctrader-report.md
           delete-branch: true
           add-paths: |
-            reports/forex/ctrader/
+            reports/forex/ctrader/coverage_*.json
+
+      - name: Enable auto-merge
+        if: steps.create-pull-request.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ steps.create-pull-request.outputs.pull-request-url }}
+        run: |
+          gh pr merge "$PR_URL" --auto --squash || \
+          gh pr merge "$PR_URL" --squash

@@ -314,7 +314,7 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
 | `forex-ctrader-symbol-update.yml` | Manual | none | Export symbol list → PR |
-| `forex-ctrader-coverage.yml` | Manual | none | Find earliest data per symbol/TF → PR |
+| `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → PR |
 | `forex-ctrader-backfill.yml` | Manual | no-cancel per broker | Historical backfill + self-trigger |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
 | `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
@@ -330,7 +330,9 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 **State cache keys:**
 - `forex-ctrader-backfill-state-{broker}-{run_id}`
 - `forex-ctrader-last-ts-{broker}-{run_id}`
-- `forex-ctrader-coverage-state-{broker}-{run_id}`
+- `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart`, fallback prefix `forex-ctrader-coverage-state-{broker}-{chain_id}-`)
+
+**Coverage input `deadline_minutes`** (default 315, integer 1–315) is temporary, for continuation validation, and will be removed.
 
 ---
 
