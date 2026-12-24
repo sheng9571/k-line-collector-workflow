@@ -1,0 +1,104 @@
+{
+  "generated_at": "2026-12-24T06:58:18Z",
+  "broker": "icmarkets",
+  "results": [
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M1",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M2",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M3",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M4",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M5",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M10",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M15",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "M30",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "H1",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "H4",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "H12",
+      "earliest_ms": null,
+      "status": "not_found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "D1",
+      "earliest_ms": 1033074000000,
+      "status": "found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "W1",
+      "earliest_ms": 1551045600000,
+      "status": "found"
+    },
+    {
+      "symbol": "EURUSD",
+      "account_id": "48525311",
+      "timeframe": "MN1",
+      "earliest_ms": null,
+      "status": "not_found"
+    }
+  ]
+}
