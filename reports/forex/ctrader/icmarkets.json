@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T11:06:04Z",
+  "generated_at": "2026-12-24T06:23:53Z",
   "broker": "icmarkets",
   "account_id": 48525311,
   "environment": "demo",
@@ -1832,12 +1832,12 @@
     {
       "symbol_id": 10299,
       "symbol_name": "GAUUSD",
-      "enabled": false
+      "enabled": true
     },
     {
       "symbol_id": 10300,
       "symbol_name": "GAUCNH",
-      "enabled": false
+      "enabled": true
     }
   ]
 }
