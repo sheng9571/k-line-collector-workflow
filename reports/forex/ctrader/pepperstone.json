@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T11:06:09Z",
+  "generated_at": "2026-12-24T06:23:58Z",
   "broker": "pepperstone",
   "account_id": 47401683,
   "environment": "demo",
@@ -2382,7 +2382,7 @@
     {
       "symbol_id": 11599,
       "symbol_name": "AES.US",
-      "enabled": true
+      "enabled": false
     },
     {
       "symbol_id": 12002,
@@ -6222,7 +6222,7 @@
     {
       "symbol_id": 11508,
       "symbol_name": "RWC.AU",
-      "enabled": true
+      "enabled": false
     },
     {
       "symbol_id": 11647,
@@ -8177,7 +8177,7 @@
     {
       "symbol_id": 11871,
       "symbol_name": "MKTX.US",
-      "enabled": true
+      "enabled": false
     },
     {
       "symbol_id": 11872,
@@ -8947,7 +8947,7 @@
     {
       "symbol_id": 12414,
       "symbol_name": "KVUE.US",
-      "enabled": true
+      "enabled": false
     },
     {
       "symbol_id": 12415,
@@ -9427,7 +9427,7 @@
     {
       "symbol_id": 12512,
       "symbol_name": "TECH.US",
-      "enabled": true
+      "enabled": false
     },
     {
       "symbol_id": 12513,
@@ -9748,6 +9748,11 @@
       "symbol_id": 12670,
       "symbol_name": "ANT.US",
       "enabled": true
+    },
+    {
+      "symbol_id": 12718,
+      "symbol_name": "ETH-PERP",
+      "enabled": false
     }
   ]
 }
