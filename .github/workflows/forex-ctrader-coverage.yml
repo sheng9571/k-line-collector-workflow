@@ -33,7 +33,7 @@ on:
         required: false
         default: 'false'
       deadline_minutes:
-        description: 'Temporary: collector time budget in minutes (1-315)'
+        description: 'Collector time budget in minutes (1-315, default 315)'
         required: false
         default: '315'
 
@@ -187,22 +187,53 @@ jobs:
             echo "No coverage_*.json found in output"
           fi
 
-      - name: Save state cache
+      - name: Check state exists
+        id: state-check
         if: always() && inputs.probe_only != 'true'
+        env:
+          STATE_DIR: /tmp/ctrader-state
+        run: |
+          # Collector writes coverage_state.json (single broker) or coverage_state.<broker>.json (broker=all).
+          if [ -d "$STATE_DIR" ] && [ -n "$(find "$STATE_DIR" -maxdepth 1 -type f -name 'coverage_state*.json' -size +0c -print -quit)" ]; then
+            echo "has_state=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_state=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No non-empty coverage state file in $STATE_DIR; skipping state cache save and keeping old state caches."
+          fi
+
+      - name: Save state cache
+        id: save-state
+        if: always() && inputs.probe_only != 'true' && steps.state-check.outputs.has_state == 'true'
         uses: actions/cache/save@v4
         with:
           path: /tmp/ctrader-state
           key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-${{ github.run_id }}
 
       - name: Delete old state caches
-        if: always() && inputs.probe_only != 'true'
+        if: always() && inputs.probe_only != 'true' && steps.state-check.outputs.has_state == 'true' && steps.save-state.outcome == 'success'
         run: |
+          # actions/cache/save only warns on failure: confirm this run's exact key exists first.
+          SAVED_KEY="${CACHE_KEY_PREFIX}-${CHAIN_ID}-${GITHUB_RUN_ID}"
+          FOUND=false
+          for attempt in 1 2 3; do
+            if gh cache list --key "$SAVED_KEY" --limit 100 --json key --jq '.[].key' 2>/dev/null \
+                | grep -Fxq -- "$SAVED_KEY"; then
+              FOUND=true
+              break
+            fi
+            [ "$attempt" -lt 3 ] && sleep 5
+          done
+          if [ "$FOUND" != "true" ]; then
+            echo "::warning::state cache not confirmed saved (${SAVED_KEY}); keeping old caches"
+            exit 0
+          fi
           gh cache list --key "${CACHE_KEY_PREFIX}-" \
             | grep -v "$GITHUB_RUN_ID" \
             | awk '{print $1}' \
             | xargs -r gh cache delete || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHAIN_ID: ${{ steps.anchor.outputs.chain_id }}
 
       - name: Check result and write report
         id: check
