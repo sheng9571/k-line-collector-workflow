@@ -331,8 +331,11 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 - `forex-ctrader-backfill-state-{broker}-{run_id}`
 - `forex-ctrader-last-ts-{broker}-{run_id}`
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart`, fallback prefix `forex-ctrader-coverage-state-{broker}-{chain_id}-`)
+  Coverage saves the state cache only when a non-empty `coverage_state*.json` exists (step "Check state exists"), and deletes old state caches only after that and only when `gh cache list` confirms this run's exact key. A run that fails before Restore, or whose save fails, keeps the chain's previous cache. Resume an interrupted chain with a new dispatch using `continuation_run_id`, not GitHub "Re-run" (same `run_id`, so the save key already exists and that attempt's progress is not saved).
 
-**Coverage input `deadline_minutes`** (default 315, integer 1–315) is temporary, for continuation validation, and will be removed.
+**Coverage inputs:** `broker` (choice `all`/`icmarkets`/`pepperstone`), `symbols`, `timeframes`, `force_restart`, `continuation_run_id`, `probe_only`, `deadline_minutes`. `deadline_minutes` is a permanent input: default 315, integer 1–315 (checked in Validate inputs), passed via env to `--deadline-minutes`, and forwarded on continuation.
+
+**Coverage results:** the final run of a chain opens one PR `auto/ctrader-coverage-{run_id}` with `reports/forex/ctrader/coverage_{broker}.json` (cumulative per broker; new results are merged into the existing table) and enables auto-merge (squash) with `GITHUB_TOKEN`. A new chain fails while an `auto/ctrader-coverage-*` PR is open. Details: collector `forex/ctrader/AGENTS.md` §7.
 
 ---
 
