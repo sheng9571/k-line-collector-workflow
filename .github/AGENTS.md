@@ -315,7 +315,7 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 |----------|---------|-------------|---------|
 | `forex-ctrader-symbol-update.yml` | Manual | none | Export symbol list → PR |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → PR |
-| `forex-ctrader-backfill.yml` | Manual | no-cancel per broker | Historical backfill + self-trigger |
+| `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per broker `forex-ctrader-backfill-{broker}`, no-cancel | Historical backfill → HF + self-trigger |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
 | `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
 | `forex-ctrader-repair.yml` | Manual + workflow_call from audit | none | Gap filling |
@@ -325,15 +325,24 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 - No `SOPS_AGE_KEY` required — OAuth2 credentials stored in Turso
 - No `keep_alive_minutes` / noVNC
 
-**Secrets required:** `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `HF_TOKEN_FOREX`, `HF_REPO_FOREX`
+**Secrets required:** `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `HF_TOKEN_FOREX`, `HF_REPO_FOREX` (coverage and backfill previews with `skip_hf_upload=true` do not pass the HF secrets)
 
 **State cache keys:**
-- `forex-ctrader-backfill-state-{broker}-{run_id}`
+- `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart` and not in skip mode, fallback prefix `forex-ctrader-backfill-state-{broker}-{chain_id}-`)
+  Backfill saves the state cache only when a non-empty `ctrader_run_state*.json` exists and the run is not a preview, and deletes old caches only after `gh cache list` confirms this run's exact key; it deletes only keys of the same chain prefix (exact JSON key compare), never other chains or legacy keys (left to GitHub's 7-day eviction).
 - `forex-ctrader-last-ts-{broker}-{run_id}`
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart`, fallback prefix `forex-ctrader-coverage-state-{broker}-{chain_id}-`)
   Coverage saves the state cache only when a non-empty `coverage_state*.json` exists (step "Check state exists"), and deletes old state caches only after that and only when `gh cache list` confirms this run's exact key. A run that fails before Restore, or whose save fails, keeps the chain's previous cache. Resume an interrupted chain with a new dispatch using `continuation_run_id`, not GitHub "Re-run" (same `run_id`, so the save key already exists and that attempt's progress is not saved).
 
 **Coverage inputs:** `broker` (choice `all`/`icmarkets`/`pepperstone`), `symbols`, `timeframes`, `force_restart`, `continuation_run_id`, `probe_only`, `deadline_minutes`. `deadline_minutes` is a permanent input: default 315, integer 1–315 (checked in Validate inputs), passed via env to `--deadline-minutes`, and forwarded on continuation.
+
+**Backfill inputs:** `broker` (string, `^(all|[a-z0-9][a-z0-9_-]{0,31})$`; must exist in collector `brokers.yaml`, else the collector exits 1), `symbols`, `timeframes`, `force_restart` (`true` = new chain, no restore), `continuation_run_id` (digits; set by the continuation), `deadline_minutes` (integer 1–315, default 315, forwarded on continuation), `skip_hf_upload` (default `false`). All inputs go through job env and are validated in "Validate inputs". `deadline_minutes` that is too short makes a run fatal with `no progress in this run`; a run that only resolves start points is not fatal. To choose a value see collector `forex/ctrader/AGENTS.md` §12 (no-progress row) and §9.8.
+
+**Backfill continuation and fatal:** "Check result" reads `ctrader_output.json` (missing or unparsable = fatal; `fatal` must be exactly `false`). The workflow dispatches itself (`--ref` = current ref, same inputs, `force_restart=false`, `skip_hf_upload=false`, `continuation_run_id` = chain ID) only when `needs_more` is `true`, the run is not fatal and not a preview. A fatal run exits 1 and ends the chain; failed timeframes and upload failures appear in the step summary with `::warning::`. A separate "Stop collector container" step (always) removes the `ctrader-backfill` container after a step timeout so it cannot write state later.
+
+**Backfill preview (`skip_hf_upload=true`):** no HF secrets, no state restore/save/delete, no continuation; combining it with `continuation_run_id` is rejected. Artifact `ctrader-backfill-preview-{broker}-{run_id}` (3 days): `**/*.parquet`, `ctrader_output.json`, `symbol_exports/` from the output dir, no state. A preview state cannot rejoin a formal chain; real uploads need a new dispatch.
+
+**Backfill chain rules:** resume an interrupted chain with a new dispatch using `continuation_run_id` = chain ID, not GitHub "Re-run" (same `run_id`: the save key already exists and that attempt's progress is not saved). Do not start a second chain for the same broker while one runs (the newly queued run replaces the pending continuation). Deploy the collector to `main` before this workflow. Details, rollback and live prerequisites: collector `forex/ctrader/AGENTS.md` §9 and §13.1.
 
 **Coverage results:** the final run of a chain opens one PR `auto/ctrader-coverage-{run_id}` with `reports/forex/ctrader/coverage_{broker}.json` (cumulative per broker; new results are merged into the existing table) and enables auto-merge (squash) with `GITHUB_TOKEN`. A new chain fails while an `auto/ctrader-coverage-*` PR is open. Details: collector `forex/ctrader/AGENTS.md` §7.
 
