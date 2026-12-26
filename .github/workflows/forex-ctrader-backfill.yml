@@ -4,30 +4,34 @@ on:
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker'
+        description: 'Broker ID from brokers.yaml, or all (validated: ^(all|[a-z0-9][a-z0-9_-]{0,31})$)'
         required: false
         default: 'icmarkets'
-        type: choice
-        options:
-          - icmarkets
-          - pepperstone
-          - all
+        type: string
       symbols:
-        description: 'Comma-separated symbol override (leave empty for all)'
+        description: 'Comma-separated symbol override (leave empty for the broker whitelist)'
         required: false
         default: ''
       timeframes:
-        description: 'Comma-separated timeframe override (leave empty for all)'
+        description: 'Comma-separated timeframe override (leave empty for all 14)'
         required: false
         default: ''
       force_restart:
-        description: 'Ignore existing state and restart'
+        description: 'Start a new chain (do not restore state); true or false'
         required: false
         default: 'false'
       continuation_run_id:
-        description: 'Internal: original run ID for state cache restore'
+        description: 'Internal: first run ID of the chain (state cache restore)'
         required: false
         default: ''
+      deadline_minutes:
+        description: 'Collector time budget in minutes (1-315, default 315)'
+        required: false
+        default: '315'
+      skip_hf_upload:
+        description: 'Preview only: no HF upload, no state cache, no continuation; uploads an artifact (true or false)'
+        required: false
+        default: 'false'
 
 concurrency:
   group: forex-ctrader-backfill-${{ inputs.broker }}
@@ -44,8 +48,31 @@ jobs:
     env:
       BROKER: ${{ inputs.broker }}
       CACHE_KEY_PREFIX: forex-ctrader-backfill-state-${{ inputs.broker }}
+      IN_SYMBOLS: ${{ inputs.symbols }}
+      IN_TIMEFRAMES: ${{ inputs.timeframes }}
+      IN_FORCE_RESTART: ${{ inputs.force_restart }}
+      IN_CONTINUATION_RUN_ID: ${{ inputs.continuation_run_id }}
+      DEADLINE_MINUTES: ${{ inputs.deadline_minutes }}
+      SKIP_UPLOAD: ${{ inputs.skip_hf_upload }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+      CONTAINER_NAME: ctrader-backfill
 
     steps:
+      - name: Validate inputs
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$BROKER" =~ ^(all|[a-z0-9][a-z0-9_-]{0,31})$ ]] || fail "invalid broker"
+          [[ -z "$IN_SYMBOLS" || "$IN_SYMBOLS" =~ ^[A-Za-z0-9._,-]+$ ]] || fail "invalid symbols"
+          [[ -z "$IN_TIMEFRAMES" || "$IN_TIMEFRAMES" =~ ^[A-Z0-9,]+$ ]] || fail "invalid timeframes"
+          [[ "$IN_FORCE_RESTART" == "true" || "$IN_FORCE_RESTART" == "false" ]] || fail "force_restart must be true or false"
+          [[ -z "$IN_CONTINUATION_RUN_ID" || "$IN_CONTINUATION_RUN_ID" =~ ^[0-9]+$ ]] || fail "invalid continuation_run_id"
+          [[ "$DEADLINE_MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] || fail "deadline_minutes must be an integer 1-315"
+          (( DEADLINE_MINUTES >= 1 && DEADLINE_MINUTES <= 315 )) || fail "deadline_minutes must be an integer 1-315"
+          [[ "$SKIP_UPLOAD" == "true" || "$SKIP_UPLOAD" == "false" ]] || fail "skip_hf_upload must be true or false"
+          if [[ "$SKIP_UPLOAD" == "true" && -n "$IN_CONTINUATION_RUN_ID" ]]; then
+            fail "skip_hf_upload=true cannot be combined with continuation_run_id (preview runs never join a chain)"
+          fi
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet || true
@@ -60,9 +87,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Clone collector repo
+        env:
+          K_LINE_COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 \
-            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+          git clone --depth 1 --branch main \
+            "https://x-access-token:${K_LINE_COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
       - name: Login to ghcr.io
@@ -73,97 +102,266 @@ jobs:
           password: ${{ secrets.GHCR_PAT }}
 
       - name: Pull k-line-collector image
-        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        run: docker pull "$IMAGE"
 
       - name: Set run anchor
         id: anchor
         run: |
-          echo "started_at=$(date +%s)" >> $GITHUB_OUTPUT
-          RESTORE_ID="${{ inputs.continuation_run_id || github.run_id }}"
-          echo "restore_id=${RESTORE_ID}" >> $GITHUB_OUTPUT
+          echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "chain_id=${IN_CONTINUATION_RUN_ID:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Restore state cache
-        if: inputs.force_restart != 'true'
+        if: inputs.continuation_run_id != '' && inputs.force_restart != 'true' && inputs.skip_hf_upload != 'true'
         uses: actions/cache/restore@v4
         with:
           path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.restore_id }}
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-${{ inputs.continuation_run_id }}
           restore-keys: |
-            ${{ env.CACHE_KEY_PREFIX }}-
-
-      - name: Copy state into container mount
-        run: |
-          mkdir -p /tmp/ctrader-state /tmp/ctrader-output
-          chmod 777 /tmp/ctrader-state /tmp/ctrader-output
+            ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-
 
       - name: Run backfill
+        timeout-minutes: 335
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          # Preview (skip) runs get no HF secrets at all.
+          HF_TOKEN_FOREX: ${{ inputs.skip_hf_upload != 'true' && secrets.HF_TOKEN_FOREX || '' }}
+          HF_REPO_FOREX: ${{ inputs.skip_hf_upload != 'true' && secrets.HF_REPO_FOREX || '' }}
+          RUN_STARTED_AT: ${{ steps.anchor.outputs.started_at }}
         run: |
-          ARGS="--mode backfill --broker ${{ inputs.broker }} --deadline-minutes 315"
-          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
-          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
+          mkdir -p /tmp/ctrader-output /tmp/ctrader-state "$GITHUB_WORKSPACE/reports/forex/ctrader"
+          chmod 777 /tmp/ctrader-output /tmp/ctrader-state
 
-          docker run --rm \
-            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
-            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
-            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
-            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
-            -e RUN_STARTED_AT=${{ steps.anchor.outputs.started_at }} \
-            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
-            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+          # For broker=all the collector writes ctrader_run_state.<broker>.json next to this file.
+          ARGS=(--broker "$BROKER" --deadline-minutes "$DEADLINE_MINUTES"
+                --state-file /app/state/ctrader_run_state.json
+                --output-json /app/data/forex-ctrader/ctrader_output.json)
+          [ -n "$IN_SYMBOLS" ]    && ARGS+=(--symbols "$IN_SYMBOLS")
+          [ -n "$IN_TIMEFRAMES" ] && ARGS+=(--timeframes "$IN_TIMEFRAMES")
+
+          ENV_ARGS=(-e TURSO_DATABASE_URL -e TURSO_AUTH_TOKEN -e RUN_STARTED_AT)
+          if [ "$SKIP_UPLOAD" = "true" ]; then
+            export SKIP_HF_UPLOAD=1
+            ENV_ARGS+=(-e SKIP_HF_UPLOAD)
+            ARGS+=(--skip-hf-upload)
+          else
+            ENV_ARGS+=(-e HF_TOKEN_FOREX -e HF_REPO_FOREX)
+          fi
+
+          docker run --rm --name "$CONTAINER_NAME" \
+            "${ENV_ARGS[@]}" \
+            -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
+            -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+            -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/coverage:ro" \
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
             -v /tmp/ctrader-state:/app/state \
-            -v ${{ github.workspace }}/reports/forex/ctrader:/app/coverage:ro \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            forex-ctrader backfill $ARGS \
-              --state-file /app/state/ctrader_run_state.json \
-              --output-json /app/data/forex-ctrader/ctrader_output.json
+            "$IMAGE" \
+            forex-ctrader backfill "${ARGS[@]}"
+
+      - name: Stop collector container
+        if: always()
+        run: |
+          # After a step timeout the container may still run and write state: stop it first.
+          docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 
       - name: Fix output permissions
         if: always()
-        run: sudo chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
-
-      - name: Copy state out
-        if: always()
         run: |
-          if [ -f /tmp/ctrader-output/ctrader_run_state.json ]; then
-            cp /tmp/ctrader-output/ctrader_run_state.json /tmp/ctrader-state/ || true
+          docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          sudo chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
+
+      - name: Upload preview artifact
+        if: always() && inputs.skip_hf_upload == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrader-backfill-preview-${{ inputs.broker }}-${{ github.run_id }}
+          path: |
+            /tmp/ctrader-output/**/*.parquet
+            /tmp/ctrader-output/ctrader_output.json
+            /tmp/ctrader-output/symbol_exports/
+          if-no-files-found: warn
+          retention-days: 3
+
+      - name: Check state exists
+        id: state-check
+        if: always() && inputs.skip_hf_upload != 'true'
+        env:
+          STATE_DIR: /tmp/ctrader-state
+        run: |
+          docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          # Collector writes ctrader_run_state.json (one broker) or ctrader_run_state.<broker>.json (broker=all).
+          if [ -d "$STATE_DIR" ] && [ -n "$(find "$STATE_DIR" -maxdepth 1 -type f -name 'ctrader_run_state*.json' -size +0c -print -quit)" ]; then
+            echo "has_state=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_state=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No non-empty backfill state file in $STATE_DIR; skipping state cache save and keeping old state caches."
           fi
 
       - name: Save state cache
-        if: always()
+        id: save-state
+        if: always() && inputs.skip_hf_upload != 'true' && steps.state-check.outputs.has_state == 'true'
         uses: actions/cache/save@v4
         with:
           path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ github.run_id }}
+          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.chain_id }}-${{ github.run_id }}
 
-      - name: Delete old state caches
-        if: always()
-        run: |
-          gh cache list --key "${{ env.CACHE_KEY_PREFIX }}-" \
-            | grep -v "${{ github.run_id }}" \
-            | awk '{print $1}' \
-            | xargs -r gh cache delete || true
+      - name: Delete old state caches of this chain
+        if: always() && inputs.skip_hf_upload != 'true' && steps.state-check.outputs.has_state == 'true' && steps.save-state.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check if more work needed
-        id: check
+          CHAIN_ID: ${{ steps.anchor.outputs.chain_id }}
         run: |
-          if [ -f /tmp/ctrader-output/ctrader_output.json ]; then
-            NEEDS_MORE=$(python3 -c \
-              "import json,sys; d=json.load(open('/tmp/ctrader-output/ctrader_output.json')); print(str(d.get('needs_more',False)).lower())")
-            echo "needs_more=${NEEDS_MORE}" >> $GITHUB_OUTPUT
-          else
-            echo "needs_more=false" >> $GITHUB_OUTPUT
+          docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          # actions/cache/save only warns on failure: confirm this run's exact key exists first.
+          CHAIN_PREFIX="${CACHE_KEY_PREFIX}-${CHAIN_ID}-"
+          SAVED_KEY="${CHAIN_PREFIX}${GITHUB_RUN_ID}"
+          FOUND=false
+          for attempt in 1 2 3; do
+            if gh cache list --key "$SAVED_KEY" --limit 100 --json key --jq '.[].key' 2>/dev/null \
+                | grep -Fxq -- "$SAVED_KEY"; then
+              FOUND=true
+              break
+            fi
+            [ "$attempt" -lt 3 ] && sleep 5
+          done
+          if [ "$FOUND" != "true" ]; then
+            echo "::warning::state cache not confirmed saved (${SAVED_KEY}); keeping old caches"
+            exit 0
           fi
+          # Only this chain's caches; exact JSON key comparison (no substring match).
+          # Other chains and legacy keys are left to GitHub's 7-day eviction.
+          CACHES_JSON=$(gh cache list --key "$CHAIN_PREFIX" --limit 100 --json id,key) || {
+            echo "::warning::cannot list caches of this chain; keeping old caches"; exit 0; }
+          export CACHES_JSON CHAIN_PREFIX SAVED_KEY
+          IDS=$(python3 -I -c '
+          import json, os
+          prefix, saved = os.environ["CHAIN_PREFIX"], os.environ["SAVED_KEY"]
+          for c in json.loads(os.environ["CACHES_JSON"]):
+              key = c.get("key")
+              if isinstance(key, str) and key.startswith(prefix) and key != saved:
+                  print(c["id"])
+          ') || { echo "::warning::cannot parse the cache list; keeping old caches"; exit 0; }
+          for id in $IDS; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            gh cache delete "$id" || true
+          done
+
+      - name: Check result
+        id: check
+        if: always()
+        env:
+          SIGNAL_FILE: /tmp/ctrader-output/ctrader_output.json
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys
+
+          signal_file = os.environ["SIGNAL_FILE"]
+          broker = os.environ.get("BROKER", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          chain_id = os.environ.get("IN_CONTINUATION_RUN_ID") or run_id
+
+          def cell(v):
+              return str(v if v is not None else "").replace("|", "\\|").replace("\n", " ")
+
+          data, problem = None, None
+          try:
+              with open(signal_file, encoding="utf-8") as f:
+                  data = json.load(f)
+              if not isinstance(data, dict):
+                  problem = "ctrader_output.json is not an object"
+          except FileNotFoundError:
+              problem = "ctrader_output.json not found"
+          except (OSError, ValueError) as exc:
+              problem = f"ctrader_output.json unreadable ({type(exc).__name__})"
+
+          if problem:
+              data = {}
+              needs_more, fatal = False, True
+              print(f"::error::{problem}; treating as fatal (no continuation)")
+          else:
+              # Missing or non-boolean fields are conservative: fatal unless fatal is false.
+              needs_more = data.get("needs_more") is True
+              fatal = data.get("fatal") is not False
+          if fatal:
+              needs_more = False
+
+          def obj(k):
+              v = data.get(k)
+              return v if isinstance(v, dict) else {}
+
+          def lst(k):
+              v = data.get(k)
+              return [x if isinstance(x, dict) else {} for x in v] if isinstance(v, list) else []
+
+          summary, run, timing = obj("summary"), obj("run"), obj("timing")
+          failed_items, upload_failures = lst("failed_items"), lst("upload_failures")
+          summary_keys = ("symbols_total", "symbols_done", "symbols_pending",
+                          "tf_done", "tf_no_bars", "tf_failed", "tf_pending")
+          run_keys = ("units_committed", "uploads_ok", "uploads_failed", "progress")
+          timing_keys = ("requests", "seconds", "s_per_request")
+
+          def row(d, keys):
+              return ["| " + " | ".join(keys) + " |", "|" + "---|" * len(keys),
+                      "| " + " | ".join(cell(d.get(k)) for k in keys) + " |"]
+
+          lines = [
+              f"- Broker: {cell(broker)}",
+              f"- Run ID: {run_id}",
+              f"- Chain ID: {chain_id}",
+              f"- needs_more: {str(needs_more).lower()}, fatal: {str(fatal).lower()}",
+          ]
+          if fatal:
+              reason = problem or data.get("fatal_reason") or "fatal flag missing or not false"
+              lines.append(f"- fatal_reason: {cell(reason)}")
+          lines += ["", "### Summary (chain)", ""] + row(summary, summary_keys)
+          lines += ["", "### This run", ""] + row(run, run_keys)
+          lines += ["", "### Timing", ""] + row(timing, timing_keys)
+          lines += ["", f"### Failed timeframes ({len(failed_items)})", ""]
+          if failed_items:
+              lines += ["| broker | symbol | timeframe | attempts | reason |", "|---|---|---|---|---|"]
+              lines += ["| " + " | ".join(cell(it.get(k)) for k in
+                        ("broker", "symbol", "timeframe", "attempts", "reason")) + " |"
+                        for it in failed_items]
+          else:
+              lines.append("None.")
+          lines += ["", f"### Upload failures in this run ({len(upload_failures)})", ""]
+          if upload_failures:
+              lines += ["| broker | symbol |", "|---|---|"]
+              lines += ["| " + cell(it.get("broker")) + " | " + cell(it.get("symbol")) + " |"
+                        for it in upload_failures]
+          else:
+              lines.append("None.")
+          report = "\n".join(lines) + "\n"
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## cTrader backfill\n\n" + report)
+          if failed_items:
+              print(f"::warning::{len(failed_items)} timeframe(s) failed after the attempt limit; see the step summary")
+          if upload_failures:
+              print(f"::warning::{len(upload_failures)} symbol upload(s) failed in this run; see the step summary")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"needs_more={str(needs_more).lower()}\n")
+              f.write(f"fatal={str(fatal).lower()}\n")
+
+          if fatal:
+              print("::error::backfill run is fatal; the chain stops here (see the step summary)")
+              sys.exit(1)
+          PY
 
       - name: Trigger continuation
-        if: steps.check.outputs.needs_more == 'true'
-        run: |
-          gh workflow run forex-ctrader-backfill.yml \
-            --field broker="${{ inputs.broker }}" \
-            --field symbols="${{ inputs.symbols }}" \
-            --field timeframes="${{ inputs.timeframes }}" \
-            --field continuation_run_id="${{ inputs.continuation_run_id || github.run_id }}"
+        if: steps.check.outputs.needs_more == 'true' && steps.check.outputs.fatal == 'false' && inputs.skip_hf_upload != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHAIN_ID: ${{ steps.anchor.outputs.chain_id }}
+        run: |
+          # force_restart is never forwarded as true: the continuation must restore the chain state.
+          gh workflow run forex-ctrader-backfill.yml \
+            --ref "$GITHUB_REF_NAME" \
+            --field broker="$BROKER" \
+            --field symbols="$IN_SYMBOLS" \
+            --field timeframes="$IN_TIMEFRAMES" \
+            --field deadline_minutes="$DEADLINE_MINUTES" \
+            --field force_restart=false \
+            --field skip_hf_upload=false \
+            --field continuation_run_id="$CHAIN_ID"

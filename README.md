@@ -16,7 +16,7 @@ k-line-collector/              ← Private (source code)
 ├── crypto/                    ← Crypto collector
 ├── forex/                     ← Forex collector
 │   ├── mt5/                   ← MT5 implementation (Wine + Windows Python)
-│   └── ctrader/               ← cTrader implementation (planned)
+│   └── ctrader/               ← cTrader Open API implementation (pure Python)
 └── tv/                        ← TradingView collector
 ```
 
@@ -38,8 +38,8 @@ k-line-collector/              ← Private (source code)
 | [forex-kline-collection](/.github/workflows/forex-kline-collection.yml) | Mon-Fri UTC 21:00 | Daily/backfill collection via MetaTrader 5 |
 | [forex-symbol-update](/.github/workflows/forex-symbol-update.yml) | Manual | Updates broker symbol metadata and sessions |
 | [forex-poc](/.github/workflows/forex-poc.yml) | Manual | Interactive MT5 debugging via noVNC |
-| forex-ctrader-daily _(planned)_ | — | cTrader daily collection (not yet created) |
-| forex-ctrader-backfill _(planned)_ | — | cTrader historical backfill (not yet created) |
+| [forex-ctrader-daily](/.github/workflows/forex-ctrader-daily.yml) | Mon-Fri UTC 21:00 | cTrader daily collection |
+| [forex-ctrader-backfill](/.github/workflows/forex-ctrader-backfill.yml) | Manual (self-continues) | cTrader historical backfill to HuggingFace; chained runs, optional `skip_hf_upload` preview |
 
 ### TradingView
 

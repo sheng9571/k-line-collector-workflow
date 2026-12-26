@@ -79,7 +79,7 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 | `forex-poc.yml` | Manual | none | Interactive MT5 debugging via noVNC |
 | `forex-ctrader-symbol-update.yml` | Manual | none | Export cTrader symbol list, create PR |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → auto-merged PR |
-| `forex-ctrader-backfill.yml` | Manual | no-cancel per broker | Historical backfill |
+| `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per broker, no-cancel | Historical backfill → HF |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
 | `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
 | `forex-ctrader-repair.yml` | Manual + workflow_call from audit | none | Gap filling |
@@ -95,7 +95,7 @@ MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 - `forex-backfill-state-manually` — Manual single-symbol state
 
 **cTrader state management:**
-- `forex-ctrader-backfill-state-{broker}-{run_id}` — Backfill resume state
+- `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` — Backfill chain state (`chain_id` = first run ID; restored only on continuation, never in `skip_hf_upload` previews)
 - `forex-ctrader-last-ts-{broker}-{run_id}` — Daily last-ts cache
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` — Coverage chain state (`chain_id` = first run ID; restored only on continuation)
 
