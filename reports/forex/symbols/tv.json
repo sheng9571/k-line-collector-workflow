@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T08:36:09.715Z",
+  "generated_at": "2026-12-26T14:04:25.841Z",
   "config_file": "config/forex.yaml",
   "summary": {
     "total": 213,
@@ -3073,7 +3073,7 @@
         ],
         "description": "US Dollar vs. Swedish Krona",
         "exchange": "FXCM",
-        "pricescale": 10000,
+        "pricescale": 100000,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1700-1700",
@@ -3146,7 +3146,7 @@
         ],
         "description": "US Dollar vs. Polish Zloty",
         "exchange": "FXCM",
-        "pricescale": 10000,
+        "pricescale": 100000,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1700F-1700|1700F-1655:6",
@@ -6391,7 +6391,7 @@
         ],
         "description": "Euro vs. Swedish Krona",
         "exchange": "FXCM",
-        "pricescale": 10000,
+        "pricescale": 100000,
         "pointvalue": 1,
         "minmov": 1,
         "session": "1700-1700",
