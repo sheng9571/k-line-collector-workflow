@@ -167,7 +167,11 @@ def previous_cache(api, ref, run_id, run_attempt, *, recovery='', publication=No
         if len(seen) != upper - lower + 1 or sorted(seen) != list(range(lower, upper + 1)):
             raise HandoffError('Crypto Daily run history has a gap; operator recovery required')
     if publication is not None and latest is not None:
-        publication.append(cache_key(latest[1], latest[2]))
+        _, latest_run, latest_attempt, latest_job = latest
+        step_names = {step['name'] for step in latest_job['steps']}
+        legacy = (latest_attempt == 1 and LEGACY_COPY in step_names and LEGACY_SAVE in step_names
+                  and COPY_STEP not in step_names and VERIFY_STEP not in step_names)
+        publication.append(f'{PREFIX}{latest_run}' if legacy else cache_key(latest_run, latest_attempt))
     if recovery:
         if latest is None:
             raise HandoffError('no proven publication predecessor for manual recovery')
@@ -284,6 +288,18 @@ def allow_publication(state, checkpoint_key, acknowledgement, now):
         raise HandoffError('previous HF write requires reviewed reconciliation')
 
 
+def validate_legacy_publication(previous, prior, acknowledgement, event, recovery, cooldown_until, now):
+    """Legacy failures have no receipt or saved cooldown; require reviewed facts."""
+    if previous == prior and not recovery:
+        return  # Selector accepts this automatic path only for a successful legacy run.
+    if event != 'workflow_dispatch' or acknowledgement != previous + '-1':
+        raise HandoffError('legacy publication requires reviewed reconciliation')
+    if not isinstance(cooldown_until, str) or not re.fullmatch(r'[0-9]{1,12}', cooldown_until):
+        raise HandoffError('legacy recovery requires a reviewed cooldown expiry')
+    if int(cooldown_until) > now:
+        raise HandoffError('previous HF cooldown has not elapsed')
+
+
 def verify(api, ref, key):
     if api.exact_cache(ref, key) is None:
         raise HandoffError('current attempt cache was not saved')
@@ -317,13 +333,15 @@ def main():
                 cache_bytes(cache, generated=False)
                 previous = os.environ.get('PREVIOUS_PUBLICATION_KEY', '')
                 acknowledge = os.environ.get('RECONCILED_ATTEMPT_KEY', '')
-                if previous == prior:
+                legacy_previous = bool(re.fullmatch(r'crypto-last-ts-[1-9][0-9]*', previous))
+                if legacy_previous:
+                    validate_legacy_publication(previous, prior, acknowledge,
+                                                os.environ.get('GITHUB_EVENT_NAME'),
+                                                os.environ.get('RECOVERY_CACHE_KEY'),
+                                                os.environ.get('LEGACY_COOLDOWN_UNTIL', ''), time.time())
+                elif previous == prior:
                     allow_publication(publication_state(cache.parent / 'publication.json'), previous, acknowledge, time.time())
-                elif re.fullmatch(r'crypto-last-ts-[1-9][0-9]*', prior) and previous == prior + '-1':
-                    pass  # successful legacy first attempt only; select verified its history
                 else:
-                    # Reviewed manual recovery may use an older proven cursor,
-                    # but never substitute its publication state for the latest.
                     if (not os.environ.get('RECOVERY_CACHE_KEY') or not previous
                             or os.environ.get('PUBLICATION_CACHE_HIT') != 'true'
                             or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'):
@@ -357,7 +375,8 @@ def main():
                 # cursor. It cannot waive the latest attempt's cooldown; the
                 # checkpoint is restored and checked independently.
                 with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
-                    stream.write(f'previous={old}\ncurrent={key}\npublication={latest}\n')
+                    legacy = bool(re.fullmatch(r'crypto-last-ts-[1-9][0-9]*', latest))
+                    stream.write(f'previous={old}\ncurrent={key}\npublication={latest}\nlegacy_publication={str(legacy).lower()}\n')
             elif command == 'verify':
                 verify(api, ref, key)
             else:

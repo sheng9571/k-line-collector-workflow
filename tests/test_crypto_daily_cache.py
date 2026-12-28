@@ -126,7 +126,55 @@ class CacheTest(unittest.TestCase):
             api.caches = [dict(id=20, ref=REF, key='crypto-last-ts-5-1', size_in_bytes=21)]
             self.assertEqual(cache.previous_cache(api, REF, 7, 1), 'crypto-last-ts-5-1')
 
+    def test_failed_legacy_attempt_uses_actual_legacy_publication_key(self):
+        api = FakeActions()
+        api.runs = [run(7, 1), run(6, 1), run(5, 1)]
+        failed_legacy = job(cache.LEGACY_COPY, cache.LEGACY_SAVE, ended='2026-12-28T10:00:30Z')
+        failed_legacy['steps'][0]['conclusion'] = 'failure'
+        api.jobs = {(6, 1): [failed_legacy],
+                    (5, 1): [job(cache.LEGACY_COPY, cache.LEGACY_SAVE,
+                                 conclusion='success', ended='2026-12-28T09:59:00Z')]}
+        api.caches = [dict(id=20, ref=REF, key='crypto-last-ts-5', size_in_bytes=21)]
+        publication = []
+        self.assertEqual(cache.previous_cache(api, REF, 7, 1, recovery='crypto-last-ts-5',
+                                              publication=publication), 'crypto-last-ts-5')
+        self.assertEqual(publication, ['crypto-last-ts-6'])
+        self.assertNotEqual(publication, ['crypto-last-ts-6-1'])
+        for event, ack, cooldown, now in (('workflow_dispatch', '', '0', 100),
+                ('schedule', 'crypto-last-ts-6-1', '0', 100),
+                ('workflow_dispatch', 'crypto-last-ts-5-1', '0', 100),
+                ('workflow_dispatch', 'crypto-last-ts-6-1', '', 100),
+                ('workflow_dispatch', 'crypto-last-ts-6-1', 'not-a-number', 100),
+                ('workflow_dispatch', 'crypto-last-ts-6-1', '200', 100)):
+            with self.subTest(event=event, ack=ack, cooldown=cooldown), self.assertRaises(cache.HandoffError):
+                cache.validate_legacy_publication(publication[0], 'crypto-last-ts-5', ack, event,
+                                                  'crypto-last-ts-5', cooldown, now)
+        cache.validate_legacy_publication(publication[0], 'crypto-last-ts-5',
+            'crypto-last-ts-6-1', 'workflow_dispatch', 'crypto-last-ts-5', '200', 200)
+        cache.validate_legacy_publication('crypto-last-ts-5', 'crypto-last-ts-5', '', 'schedule', '', '', 0)
+        self.assertEqual(api.deleted, [])
+
+    def test_prior_collector_failure_without_cursor_cache_blocks_restore(self):
+        api = FakeActions()
+        previous = run(6, 1)
+        previous['run_number'] = 6
+        api.runs = [run(7, 1), previous, run(5, 1)]
+        api.jobs = {(6, 1): [job('Run daily collection')],
+                    (5, 1): [job(cache.VERIFY_STEP, ended='2026-12-28T09:59:00Z')]}
+        api.caches = [dict(id=20, ref=REF, key='crypto-last-ts-5-1', size_in_bytes=21)]
+        with self.assertRaises(cache.HandoffError):
+            cache.previous_cache(api, REF, 7, 1)
+        self.assertEqual(api.deleted, [])
+
     def test_two_attempts_after_unknown_with_cooldown_cannot_send_early(self):
+        # Hard stop on inherited unresolved publication: only the explicit
+        # reconciled_attempt_key can permit a later writer process to proceed.
+        workflow = Path(__file__).parents[1] / '.github/workflows/crypto-daily.yml'
+        text = workflow.read_text()
+        self.assertIn('reconciled_attempt_key', text)
+        collect = text.split('- name: Run daily collection\n', 1)[1].split('- name:', 1)[0]
+        self.assertIn('--deadline-minutes 315', collect)
+
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'publication.json'
             path.write_text('{"unknown":true,"cooldown_until":3700}')
