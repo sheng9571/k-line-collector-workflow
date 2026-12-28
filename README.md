@@ -43,7 +43,7 @@ k-line-collector/              ← Private (source code)
 | [forex-ctrader-audit](/.github/workflows/forex-ctrader-audit.yml) | Sunday UTC 08:00 / Manual | Detects gaps and asynchronously dispatches repair |
 | [forex-ctrader-repair](/.github/workflows/forex-ctrader-repair.yml) | Manual / reusable call | Fills gaps found by audit |
 | [forex-ctrader-coverage](/.github/workflows/forex-ctrader-coverage.yml) | Manual (self-continues) | Discovers earliest available bars |
-| [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Manual | Exports cTrader symbols |
+| [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Daily UTC 01:17 / Manual | Checks IC Markets and Pepperstone for symbol changes; lists changes in the Actions Summary |
 
 ### TradingView
 

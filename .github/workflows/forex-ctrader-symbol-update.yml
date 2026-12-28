@@ -1,23 +1,54 @@
 name: Forex cTrader Symbol Update
 
 on:
+  schedule:
+    - cron: '17 1 * * *'  # 09:17 UTC+8
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker (icmarkets / pepperstone / all)'
-        required: false
+        description: 'Broker'
+        type: choice
+        options:
+          - all
+          - icmarkets
+          - pepperstone
         default: 'all'
+
+concurrency:
+  group: forex-ctrader-symbol-update
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   update-symbols:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BROKER: ${{ inputs.broker || 'all' }}
     permissions:
       contents: write
       pull-requests: write
 
     steps:
+      - name: Check for an unpublished snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          open_prs=$(gh api --method GET --paginate "repos/$GH_REPO/pulls" \
+            -f state=open -f base="$BASE_BRANCH" -F per_page=100 \
+            --jq '.[] | select(.head.ref | startswith("auto/ctrader-symbol-update-")) | .number')
+          if [[ -n "$open_prs" ]]; then
+            echo '::error::A cTrader symbol snapshot PR is still open. Merge or close it before comparing a new snapshot.'
+            exit 1
+          fi
+
       - name: Checkout workflow repo
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}  # Use the branch tip when a queued run starts
+          fetch-depth: 0  # Distinguish new IDs from previously seen IDs that returned
 
       - name: Clone collector repo
         run: |
@@ -36,47 +67,58 @@ jobs:
         run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
 
       - name: Run export-symbols
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+          SKIP_HF_UPLOAD: '1'
         run: |
-          BROKER="${{ inputs.broker }}"
-          mkdir -p /tmp/ctrader-output
-          chmod 777 /tmp/ctrader-output
+          case "$BROKER" in
+            all|icmarkets|pepperstone) ;;
+            *) echo '::error::Invalid cTrader broker'; exit 1 ;;
+          esac
+          output_dir=$(mktemp -d "$RUNNER_TEMP/ctrader-symbols.XXXXXXXX")
+          echo "SYMBOL_OUTPUT_DIR=$output_dir" >> "$GITHUB_ENV"
+          chmod 777 "$output_dir"
 
           docker run --rm \
-            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
-            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
-            -e SKIP_HF_UPLOAD=1 \
-            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
-            -v ${{ github.workspace }}/collector/common:/app/common:ro \
-            -v /tmp/ctrader-output:/app/data/forex-ctrader \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            forex-ctrader export-symbols \
-              --broker "${BROKER}"
+            -e TURSO_DATABASE_URL \
+            -e TURSO_AUTH_TOKEN \
+            -e SKIP_HF_UPLOAD \
+            -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
+            -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+            -v "$output_dir:/app/data/forex-ctrader" \
+            "$IMAGE" forex-ctrader export-symbols --broker "$BROKER"
 
-      - name: Fix output permissions
-        if: always()
-        run: sudo chmod -R 777 /tmp/ctrader-output || true
+      - name: Make symbol exports readable
+        if: env.SYMBOL_OUTPUT_DIR != ''
+        run: sudo chmod -R a+rX "$SYMBOL_OUTPUT_DIR"
 
-      - name: Copy symbol exports to reports
+      - name: Compare snapshots and write Summary
+        id: compare
         run: |
-          mkdir -p reports/forex/ctrader
-          if ls /tmp/ctrader-output/*.json 1>/dev/null 2>&1; then
-            cp /tmp/ctrader-output/*.json reports/forex/ctrader/
-          fi
+          python3 scripts/compare_ctrader_symbols.py --broker "$BROKER" \
+            --input-dir "$SYMBOL_OUTPUT_DIR" --pr-body "$RUNNER_TEMP/ctrader-symbol-changes.md"
+
+      - name: Summarize unsuccessful comparison
+        if: ${{ !cancelled() && steps.compare.outcome != 'success' }}
+        run: |
+          printf '## cTrader symbol check\n\nComparison did not complete for `%s`. No snapshot PR was created by this run. See the failed step for details.\n' "$BROKER" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create pull request
         id: create-pull-request
+        if: steps.compare.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update cTrader symbol exports [skip ci]"
           branch: "auto/ctrader-symbol-update-${{ github.run_id }}"
           title: "chore: update cTrader symbol exports"
-          body: |
-            Auto-generated by forex-ctrader-symbol-update workflow.
-            Run ID: ${{ github.run_id }}
+          body-path: ${{ runner.temp }}/ctrader-symbol-changes.md
           delete-branch: true
           add-paths: |
-            reports/forex/ctrader/
+            reports/forex/ctrader/icmarkets.json
+            reports/forex/ctrader/pepperstone.json
 
       - name: Enable auto-merge
         if: steps.create-pull-request.outputs.pull-request-number != ''

@@ -18,7 +18,7 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 | cTrader Audit | `forex-ctrader-audit.yml` | Sunday UTC 08:00 + Manual | Detects gaps and asynchronously dispatches repair |
 | cTrader Repair | `forex-ctrader-repair.yml` | Manual / reusable call | Repairs gaps |
 | cTrader Coverage | `forex-ctrader-coverage.yml` | Manual (self-continues) | Discovers earliest bars |
-| cTrader Symbol Update | `forex-ctrader-symbol-update.yml` | Manual | Exports symbols |
+| cTrader Symbol Update | `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 + Manual | Checks both brokers for symbol changes and summarizes each check |
 | TV FX Collection | `tv-fx-kline-collection.yml` | Manual | TradingView forex collection |
 | TV Symbol Check | `tv-symbol-check-forex.yml` | Saturday UTC 07:00 | Validates forex symbols on TradingView |
 
@@ -29,6 +29,7 @@ Monday-Friday:
   21:00  cTrader Daily (Tue-Sat 05:00 UTC+8); MT5 cron is disabled
 
 Daily:
+  01:17  cTrader Symbol Update (09:17 UTC+8)
   02:04  Crypto Daily Collection
 
 Saturday:
