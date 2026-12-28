@@ -14,6 +14,10 @@ on:
         description: 'Recovery only: exact last attempt key after separately reviewed HF reconciliation'
         required: false
         type: string
+      legacy_cooldown_until:
+        description: 'Legacy recovery only: reviewed cooldown expiry as Unix seconds (0 if none)'
+        required: false
+        type: string
 
 concurrency:
   group: crypto-daily
@@ -69,7 +73,7 @@ jobs:
 
       - name: Isolate manually selected cursor
         id: isolate_cursor
-        if: inputs.recovery_cache_key != '' && steps.select.outputs.publication != steps.select.outputs.previous && format('{0}-1', steps.select.outputs.previous) != steps.select.outputs.publication
+        if: inputs.recovery_cache_key != '' && steps.select.outputs.publication != steps.select.outputs.previous && steps.select.outputs.legacy_publication != 'true'
         run: mv -T -- /tmp/cache /tmp/crypto-selected-cursor
 
       - name: Restore latest publication checkpoint
@@ -93,6 +97,7 @@ jobs:
           CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
           RECONCILED_ATTEMPT_KEY: ${{ inputs.reconciled_attempt_key }}
           PREVIOUS_PUBLICATION_KEY: ${{ steps.select.outputs.publication }}
+          LEGACY_COOLDOWN_UNTIL: ${{ inputs.legacy_cooldown_until }}
           PUBLICATION_CACHE_HIT: ${{ steps.restore_publication.outputs.cache-hit }}
           RECOVERY_CACHE_KEY: ${{ inputs.recovery_cache_key }}
         run: python3 -I scripts/crypto_daily_cache.py restore-check
