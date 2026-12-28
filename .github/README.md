@@ -83,16 +83,16 @@ Workflows use GitHub Actions cache for state persistence:
 
 | Cache Key Pattern | Purpose |
 |-------------------|---------|
-| `crypto-last-ts-{run_id}` | Crypto daily last timestamp cache |
+| `crypto-last-ts-{run_id}-{run_attempt}` | Crypto Daily cursor; exact attempt restore and verified cleanup |
 | `forex-daily-state-{broker}` | Forex daily collection state |
 | `forex-backfill-state-{broker}` | Forex backfill progress |
 | `forex-backfill-state-manually` | Manual single-symbol forex state |
 | `tv-fx-{mode}-state-{run_id}` | TradingView collection state |
 | `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` | cTrader backfill chain state; previews do not restore or save |
-| `forex-ctrader-last-ts-{broker}-{run_id}` | cTrader daily cache |
+| `ctrader-daily-v1-{scope}-{run_id}-{run_attempt}-{phase}` | cTrader Daily encrypted generation; exact restore only |
 | `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` | cTrader coverage chain state |
 
-Cache cleanup varies by workflow; cTrader chain cleanup is scoped and conditional on confirmation of its saved key. Resume an interrupted backfill using a new dispatch, original `continuation_run_id`, `force_restart=false`, and `skip_hf_upload=false`, not GitHub Re-run. The ordinary cTrader daily CI mount normally contains no local Parquet input, so daily can be a no-op; queueing is not proof of an HF write.
+Cache cleanup varies by workflow; cTrader chain cleanup is scoped and conditional on confirmation of its saved key. Resume an interrupted backfill using a new dispatch, original `continuation_run_id`, `force_restart=false`, and `skip_hf_upload=false`, not GitHub Re-run. The previous cTrader Daily used only local Parquet for its cursor; a fresh runner could skip even after a successful HF Backfill. The new opt-in Daily path uses an explicitly verified Backfill baseline and encrypted exact-attempt state, not a remote tail or a new Backfill. See [Daily recovery and publishing](AGENTS.md#daily-recovery-and-publishing); queueing is not proof of an HF write.
 
 ## Secrets Required
 

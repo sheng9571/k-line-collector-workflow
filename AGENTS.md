@@ -67,8 +67,8 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 ```
 
 **State management:**
-- `crypto-last-ts-{run_id}` cache stores last processed timestamp per symbol/timeframe
-- Each run creates new cache, old caches are auto-deleted
+- `crypto-last-ts-{run_id}-{run_attempt}` stores confirmed timestamps per symbol/timeframe. Restore an exact verified key, not a prefix.
+- After verifying the current attempt's save, remove only its exact predecessor. Preserve prior keys on failure or ambiguity; see [Daily recovery](.github/AGENTS.md#daily-recovery-and-publishing).
 
 ### 3.2 Forex Workflows
 
@@ -96,7 +96,7 @@ MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 
 **cTrader state management:**
 - `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` — Backfill chain state (`chain_id` = first run ID; restored only on continuation, never in `skip_hf_upload` previews)
-- `forex-ctrader-last-ts-{broker}-{run_id}` — Daily last-ts cache
+- `ctrader-daily-v1-{scope}-{run_id}-{run_attempt}-{phase}` — encrypted Daily generation; exact restore only
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` — Coverage chain state (`chain_id` = first run ID; restored only on continuation)
 
 **cTrader secrets:**
@@ -106,7 +106,7 @@ MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 - `HF_REPO_FOREX` — HuggingFace repo ID (shared with MT5)
 
 **Continuation mechanism:**
-Eligible cTrader backfill continuations dispatch asynchronously with the saved chain ID when `needs_more=true` and the result is not fatal; previews do not continue. Queue overflow or dispatch failure requires operator recovery with the original chain ID. The ordinary cTrader daily CI mount lacks local Parquet input, so daily can be a no-op.
+Eligible cTrader backfill continuations dispatch asynchronously with the saved chain ID when `needs_more=true` and the result is not fatal; previews do not continue. Queue overflow or dispatch failure requires operator recovery with the original chain ID. cTrader Daily does not use Backfill continuation IDs or dispatch itself; see the [Daily recovery runbook](.github/AGENTS.md#daily-recovery-and-publishing).
 
 ### 3.3 TradingView Workflows
 
@@ -185,7 +185,7 @@ These are operational prerequisites for a separately approved rollout, not evide
 1. Per dataset, pause schedules and manual writers and drain running **and queued** backfill, daily, repair, both audit-to-repair paths, reusable repair jobs, and existing self-dispatched continuations. Disabling schedules alone does not remove queued work. Record run and chain IDs, filters, cache/state and HF HEAD; verify actual running workflow refs, mounted collector source and image. Coordinate local writers. For a forex restoration window also pause MT5, PoC and TV uploads, since all can move the same dataset HEAD. Wait for completion or separately authorize cancellation and verify settlement; a killed legacy request can still land, so a quiet HEAD alone is not proof. Unresolved in-flight writes block that dataset's cutover.
 2. While drained, deploy reviewed collector `main` first, then the workflow changes. Verify actual source/image and GitHub acceptance of YAML. The planned companion runbook is collector `AGENTS.md` §7.8; confirm it exists and matches the deployed version, rather than assuming it is already deployed.
 3. Offline fake-transport tests and a cTrader `skip_hf_upload=true` disposable no-state preview do not prove HF writes. A preview dispatch requires separate authorization and may still contact cTrader/Turso. With authorization, two previews on different outer broker keys can observe shared job exclusion; crypto mixed-level exclusion needs passive observation of independently approved runs or an approved inert non-production rehearsal. Do not dispatch an audit just to create queue pressure: audit may push reports and trigger repair. Without a valid observation, mark scheduling unverified.
-4. A real HF write requires a separately authorized narrow target/action, before/after revisions, and exact timestamp-set containment checks. Record whether it committed, was a verified no-op, or collected nothing. cTrader daily in the ordinary CI mount normally has no local Parquet input and can be a no-op; a prepared local fixture and separately authorized disposable target are needed to establish its write behavior. Empty collection or queue observation is not write proof.
+4. A real HF write requires a separately authorized narrow target/action, before/after revisions, and exact timestamp-set containment checks. Record whether it committed, was a verified no-op, or collected nothing. The previous cTrader Daily used only local Parquet for its cursor; a fresh runner could skip even after a successful HF Backfill. The new opt-in Daily path uses an explicitly verified Backfill baseline and encrypted exact-attempt state, not a remote tail or a new Backfill. An authorized live update to an existing shard is still required. Empty collection or queue observation is not write proof.
 5. After each dataset's own checks, re-enable gradually with separate authorization: daily, repair, then audit; resume saved chains explicitly. Do not implicitly enable MT5 schedules or TV uploads. For the first week inspect canceled/overflow runs, stalled continuations, conflicts/429 deferrals and waits over eight hours.
 
 For rollback, pause and drain again. If reverting both changes, revert workflow YAML first, then collector code, while legacy writers remain off. Reconcile uncertain writes, verify data at the resulting HF HEAD, preserve cache/chain state, and use a separately reviewed restoration where needed. Never roll back HF data by blind overwrite.
@@ -308,7 +308,7 @@ workflow_dispatch (crypto-repair):
 | Backfill timeout | Too many symbols | Re-run remaining symbols only |
 | MT5 login hang | Credential expiry | Update `credentials.enc.yaml` |
 | TV timeout | Rate limiting | Increase request delay |
-| Cache restore fail | Key mismatch or missing state | Inspect the saved key and chain; `force_restart: true` starts fresh and does not resume |
+| Cache restore fail | Key mismatch or missing state | Use the workflow-specific recovery instructions. `force_restart` applies only to a deliberate new Backfill/Coverage chain, never Daily. |
 | HF upload fail | Token, rate limit, conflict or uncertain outcome | Inspect safe status and affected work; do not blindly overwrite or assume success |
 | Cloudflare tunnel fail | cloudflared startup issue | Check `/tmp/cloudflared.log` |
 | OTS secret fail | Invalid credentials | Check `OTS_USERNAME`, `OTS_API_KEY` |
@@ -369,7 +369,7 @@ docker run -it --rm \
 ### Optimization Tips
 
 1. Use `--deadline-minutes` to avoid 6-hour timeout
-2. Clean old caches aggressively (each run creates new cache)
+2. Never sweep caches by prefix or age. Preserve cTrader Daily encrypted generations needed for recovery; Crypto Daily deletes only the verified exact predecessor after a confirmed save. For other workflows, use their own scoped cleanup rules.
 3. Use continuation runs for long backfills
 4. Crypto backfill batches run in parallel; conflicts or 429 deferrals may require rerunning remaining symbols one at a time
 5. Free disk space at start of heavy workflows

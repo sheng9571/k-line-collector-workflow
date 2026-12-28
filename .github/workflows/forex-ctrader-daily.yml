@@ -9,22 +9,17 @@ on:
       broker:
         description: 'Broker'
         required: false
-        default: 'all'
+        default: 'icmarkets'
         type: choice
         options:
           - icmarkets
           - pepperstone
-          - all
       symbols:
-        description: 'Comma-separated symbol override (leave empty for all)'
+        description: 'One opted-in symbol'
         required: false
         default: ''
       timeframes:
-        description: 'Comma-separated timeframe override (leave empty for all)'
-        required: false
-        default: ''
-      continuation_run_id:
-        description: 'Internal: original run ID for state cache restore'
+        description: 'One opted-in timeframe'
         required: false
         default: ''
 
@@ -45,16 +40,51 @@ jobs:
       contents: read
       actions: write
 
-    env:
-      BROKER: ${{ inputs.broker || 'all' }}
-      CACHE_KEY_PREFIX: forex-ctrader-last-ts-${{ inputs.broker || 'all' }}
-
     steps:
-      - name: Clone collector repo
+      - name: Check out workflow helpers
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Allocate private Daily workspace
+        id: paths
         run: |
-          git clone --depth 1 \
-            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
-            collector
+          set -eu
+          root=$(mktemp -d "$RUNNER_TEMP/ctrader-daily.XXXXXX")
+          chmod 0711 "$root"
+          mkdir -m 0700 "$root/work" "$root/settled" /tmp/ctrader-daily-cache
+          echo "root=$root" >> "$GITHUB_OUTPUT"
+          echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Select exact generation or new lineage
+        id: select
+        env:
+          ROOT: ${{ steps.paths.outputs.root }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CTRADER_DAILY_MANIFEST: ${{ secrets.CTRADER_DAILY_MANIFEST }}
+          CTRADER_DAILY_ANCHOR_RUN_ID: ${{ vars.CTRADER_DAILY_ANCHOR_RUN_ID }}
+          INPUT_BROKER: ${{ inputs.broker }}
+          INPUT_SYMBOL: ${{ inputs.symbols }}
+          INPUT_TIMEFRAME: ${{ inputs.timeframes }}
+        run: |
+          umask 077
+          python3 -m scripts.ctrader_daily_cache select --manifest "$ROOT/work/manifest.json"
+
+      - name: Restore exact encrypted generation
+        id: restore
+        if: steps.select.outputs.prior_key != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ctrader-daily-cache
+          key: ${{ steps.select.outputs.prior_key }}
+          fail-on-cache-miss: true
+
+      - name: Clone collector repo
+        env:
+          COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" collector
 
       - name: Login to ghcr.io
         uses: docker/login-action@v3
@@ -66,94 +96,150 @@ jobs:
       - name: Pull k-line-collector image
         run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
 
-      - name: Set run anchor
-        id: anchor
+      - name: Prepare one window or stage read-only recovery
+        timeout-minutes: 315
+        env:
+          ROOT: ${{ steps.paths.outputs.root }}
+          CTRADER_DAILY_STATE_KEY: ${{ secrets.CTRADER_DAILY_STATE_KEY }}
+          CTRADER_DAILY_WORKFLOW_ID: ${{ steps.select.outputs.scope }}
+          HF_REPO_FOREX: ${{ secrets.HF_REPO_FOREX }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          RUN_STARTED_AT: ${{ steps.paths.outputs.started_at }}
+          PRIOR_RUN: ${{ steps.select.outputs.prior_run }}
+          PRIOR_ATTEMPT: ${{ steps.select.outputs.prior_attempt }}
+          PRIOR_PHASE: ${{ steps.select.outputs.prior_phase }}
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+          BROKER: ${{ steps.select.outputs.broker }}
+          SYMBOL: ${{ steps.select.outputs.symbol }}
+          TIMEFRAME: ${{ steps.select.outputs.timeframe }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: |
-          echo "started_at=$(date +%s)" >> $GITHUB_OUTPUT
-          RESTORE_ID="${{ inputs.continuation_run_id || github.run_id }}"
-          echo "restore_id=${RESTORE_ID}" >> $GITHUB_OUTPUT
-
-      - name: Restore last_ts cache
-        uses: actions/cache/restore@v4
-        with:
-          path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ steps.anchor.outputs.restore_id }}
-          restore-keys: |
-            ${{ env.CACHE_KEY_PREFIX }}-
-
-      - name: Copy last_ts into container mount
-        run: |
-          mkdir -p /tmp/ctrader-state /tmp/ctrader-output
-          chmod 777 /tmp/ctrader-state /tmp/ctrader-output
-
-      - name: Run daily collection
-        run: |
-          BROKER="${{ inputs.broker || 'all' }}"
-          ARGS="--mode daily --broker ${BROKER} --deadline-minutes 315"
-          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
-          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
-
-          docker run --rm \
-            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
-            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
-            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
-            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
-            -e RUN_STARTED_AT=${{ steps.anchor.outputs.started_at }} \
-            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
-            -v ${{ github.workspace }}/collector/common:/app/common:ro \
-            -v /tmp/ctrader-output:/app/data/forex-ctrader \
-            -v /tmp/ctrader-state:/app/state \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            forex-ctrader daily $ARGS \
-              --state-file /app/state/ctrader_run_state.json \
-              --output-json /app/data/forex-ctrader/ctrader_output.json
-
-      - name: Fix output permissions
-        if: always()
-        run: sudo chmod -R 777 /tmp/ctrader-output /tmp/ctrader-state || true
-
-      - name: Copy last_ts out
-        if: always()
-        run: |
-          if [ -f /tmp/ctrader-output/ctrader_run_state.json ]; then
-            cp /tmp/ctrader-output/ctrader_run_state.json /tmp/ctrader-state/ || true
+          set -euo pipefail
+          runner_uid=$(id -u)
+          runner_gid=$(id -g)
+          sudo chown -R 30678:30678 "$ROOT/work" /tmp/ctrader-daily-cache
+          trap 'sudo chown "$runner_uid:$runner_gid" /tmp/ctrader-daily-cache' EXIT
+          container() {
+            local network=$1 module=$2; shift 2
+            docker run --rm --name "ctrader-daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --network "$network" \
+              --user 30678:30678 -w /app --entrypoint python3 \
+              -e CTRADER_DAILY_STATE_KEY -e CTRADER_DAILY_WORKFLOW_ID -e HF_REPO_FOREX \
+              -e TURSO_DATABASE_URL -e TURSO_AUTH_TOKEN -e RUN_STARTED_AT -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+              -v "$PWD/collector/forex:/app/forex:ro" -v "$PWD/collector/common:/app/common:ro" \
+              -v "$ROOT/work:/daily-work" -v /tmp/ctrader-daily-cache:/daily-cache \
+              "$IMAGE" -m "$module" "$@"
+          }
+          if [[ -n "$PRIOR_PHASE" ]]; then
+            test "$CACHE_HIT" = true
+            container none forex.ctrader.daily_phases restore --work /daily-work --cache /daily-cache \
+              --phase "$PRIOR_PHASE" --prior-run "$PRIOR_RUN" --prior-attempt "$PRIOR_ATTEMPT"
+          fi
+          if [[ "$PRIOR_PHASE" == prepared ]]; then
+            container none forex.ctrader.daily_phases seal --work /daily-work --cache /daily-cache --recover
+          else
+            state=(--daily-first-initialization)
+            if [[ "$PRIOR_PHASE" == settled ]]; then state=(--state-file /daily-work/prior-state.json); fi
+            container bridge forex.ctrader.main --mode daily --broker "$BROKER" --symbols "$SYMBOL" --timeframes "$TIMEFRAME" \
+              --daily-prepare-manifest /daily-work/manifest.json --daily-prepared-dir /daily-work/prepared \
+              --output-json /daily-work/prepare-status.json "${state[@]}"
+            container none forex.ctrader.daily_phases seal --work /daily-work --cache /daily-cache
           fi
 
-      - name: Save last_ts cache
-        if: always()
+      - name: Save encrypted prepared generation
         uses: actions/cache/save@v4
         with:
-          path: /tmp/ctrader-state
-          key: ${{ env.CACHE_KEY_PREFIX }}-${{ github.run_id }}
+          path: /tmp/ctrader-daily-cache
+          key: ${{ steps.select.outputs.prepared }}
 
-      - name: Delete old caches
+      - name: Retain the exact local prepared ciphertext
+        env:
+          ROOT: ${{ steps.paths.outputs.root }}
+        run: |
+          mv -f -- /tmp/ctrader-daily-cache/generation.bin "$ROOT/prepared-local.bin"
+          rmdir /tmp/ctrader-daily-cache
+
+      - name: Read back the exact prepared generation
+        id: prepared_readback
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/ctrader-daily-cache
+          key: ${{ steps.select.outputs.prepared }}
+          fail-on-cache-miss: true
+
+      - name: Verify prepared generation
+        id: prepared
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROOT: ${{ steps.paths.outputs.root }}
+          KEY: ${{ steps.select.outputs.prepared }}
+          PREPARED_CACHE_HIT: ${{ steps.prepared_readback.outputs.cache-hit }}
+        run: |
+          test "$PREPARED_CACHE_HIT" = true
+          python3 -m scripts.ctrader_daily_cache verify --key "$KEY" \
+            --file /tmp/ctrader-daily-cache/generation.bin --expected "$ROOT/prepared-local.bin"
+
+      - name: Publish prepared intent or reconcile read-only
+        timeout-minutes: 5
+        env:
+          ROOT: ${{ steps.paths.outputs.root }}
+          CTRADER_DAILY_STATE_KEY: ${{ secrets.CTRADER_DAILY_STATE_KEY }}
+          CTRADER_DAILY_WORKFLOW_ID: ${{ steps.select.outputs.scope }}
+          HF_REPO_FOREX: ${{ secrets.HF_REPO_FOREX }}
+          HF_TOKEN_FOREX: ${{ secrets.HF_TOKEN_FOREX }}
+          RUN_STARTED_AT: ${{ steps.paths.outputs.started_at }}
+          PRIOR_PHASE: ${{ steps.select.outputs.prior_phase }}
+          VERIFIED_DIGEST: ${{ steps.prepared.outputs.digest }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        run: |
+          set -euo pipefail
+          runner_uid=$(id -u)
+          runner_gid=$(id -g)
+          sudo chown 30678:30678 /tmp/ctrader-daily-cache "$ROOT/settled"
+          trap 'sudo chown "$runner_uid:$runner_gid" /tmp/ctrader-daily-cache "$ROOT/settled"' EXIT
+          mode=()
+          if [[ "$PRIOR_PHASE" == prepared ]]; then mode=(--recover); fi
+          docker run --rm --name "ctrader-daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --user 30678:30678 -w /app --entrypoint python3 \
+            -e CTRADER_DAILY_STATE_KEY -e CTRADER_DAILY_WORKFLOW_ID -e HF_REPO_FOREX -e HF_TOKEN_FOREX \
+            -e RUN_STARTED_AT -e GITHUB_RUN_ID -e GITHUB_RUN_ATTEMPT \
+            -v "$PWD/collector/forex:/app/forex:ro" -v "$PWD/collector/common:/app/common:ro" \
+            -v "$ROOT/work:/daily-work:ro" -v /tmp/ctrader-daily-cache:/daily-cache:ro -v "$ROOT/settled:/daily-settled" \
+            "$IMAGE" -m forex.ctrader.daily_phases settle --work /daily-work --cache /daily-cache \
+            --settled /daily-settled --verified-digest "$VERIFIED_DIGEST" "${mode[@]}"
+
+      - name: Stage settled ciphertext for caching
+        env:
+          ROOT: ${{ steps.paths.outputs.root }}
+        run: mv -f -- "$ROOT/settled/generation.bin" /tmp/ctrader-daily-cache/generation.bin
+
+      - name: Save encrypted settled generation
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/ctrader-daily-cache
+          key: ${{ steps.select.outputs.settled }}
+
+      - name: Verify settled generation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROOT: ${{ steps.paths.outputs.root }}
+          KEY: ${{ steps.select.outputs.settled }}
+        run: |
+          python3 -m scripts.ctrader_daily_cache verify --key "$KEY" --file /tmp/ctrader-daily-cache/generation.bin
+          echo 'Generation saved. Daily scan coverage remains unresolved; no cursor advanced.' >> "$GITHUB_STEP_SUMMARY"
+          echo '::warning::Daily generation saved, but source coverage is unresolved.'
+
+      - name: Report unresolved Daily coverage
+        run: |
+          echo 'Daily coverage is not confirmed; see the step summary.'
+          exit 1
+
+      - name: Stop any remaining Daily container
         if: always()
         run: |
-          gh cache list --key "${{ env.CACHE_KEY_PREFIX }}-" \
-            | grep -v "${{ github.run_id }}" \
-            | awk '{print $1}' \
-            | xargs -r gh cache delete || true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check if more work needed
-        id: check
-        run: |
-          if [ -f /tmp/ctrader-output/ctrader_output.json ]; then
-            NEEDS_MORE=$(python3 -c \
-              "import json,sys; d=json.load(open('/tmp/ctrader-output/ctrader_output.json')); print(str(d.get('needs_more',False)).lower())")
-            echo "needs_more=${NEEDS_MORE}" >> $GITHUB_OUTPUT
-          else
-            echo "needs_more=false" >> $GITHUB_OUTPUT
+          name="ctrader-daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if docker container inspect "$name" >/dev/null 2>&1; then
+            docker rm -f "$name" >/dev/null
           fi
-
-      - name: Trigger continuation
-        if: steps.check.outputs.needs_more == 'true'
-        run: |
-          gh workflow run forex-ctrader-daily.yml \
-            --field broker="${{ inputs.broker || 'all' }}" \
-            --field symbols="${{ inputs.symbols }}" \
-            --field timeframes="${{ inputs.timeframes }}" \
-            --field continuation_run_id="${{ inputs.continuation_run_id || github.run_id }}"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          remaining=$(docker ps -aq --filter "name=^/${name}$")
+          test -z "$remaining"

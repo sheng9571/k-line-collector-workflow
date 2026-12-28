@@ -73,24 +73,7 @@ k-line-collector/                   # Private repo (source code)
 
 **Concurrency:** outer `crypto-daily` and shared `hf-write-kline-crypto` on `collect`; both queue without cancellation.
 
-**Flow:**
-1. Login to ghcr.io, clone collector repo
-2. Restore `last_ts` cache (last processed timestamp per symbol/timeframe)
-3. Run `crypto daily` command in Docker container
-4. Fetch new candles since last timestamp via Binance WebSocket/REST
-5. Upload to HuggingFace
-6. Save updated `last_ts` cache
-7. Delete old caches (keeps only current run's cache)
-
-**Key Environment Variables:**
-- `HF_TOKEN_CRYPTO` — HuggingFace write token
-- `HF_REPO_CRYPTO` — Target dataset repository
-- `LAST_TS_CACHE_PATH` — Input cache file path (`/app/cache/last_ts.json`)
-- `LAST_TS_OUTPUT_PATH` — Output cache file path (`/app/output/last_ts.json`)
-
-**Cache Key:** `crypto-last-ts-{run_id}`
-
-**Permissions:** `actions: write` (required for cache deletion)
+**Flow:** Select an exact prior cache, run the collector with a read-only input cache and separate output mount, then copy, save and verify the current attempt before deleting its predecessor. The runner reports remaining symbols even when publication fails. `LAST_TS_CACHE_PATH` and `LAST_TS_OUTPUT_PATH` retain their JSON schema. Permissions are `contents: read` and `actions: write`. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 
 ### crypto-backfill.yml
 
@@ -308,6 +291,20 @@ k-line-collector/                   # Private repo (source code)
 
 ---
 
+### Daily recovery and publishing
+
+**Crypto Backfill:** the dedicated runner directory mounted as container `/tmp` originally had mode `0755`, so the non-root collector (UID 30678 in the shared image) could not write `remaining_symbols.txt`. The 11 jobs set only that output mount to sticky `1777`. Do not run the collector as root to work around this.
+
+**Crypto Daily:** the container receives `--deadline-minutes 315` inside a 350-minute job, leaving time for settlement and cache handoff. An incomplete source timeframe without a saved cursor does not stage or publish, so its next fresh runner cannot skip the gap by bootstrapping from its own later upload. The observed `cp: Permission denied` was a different issue: `mkstemp` made `last_ts.json` `0600`, even though the directory was writable. The collector sets only the cursor output to `0644` before atomic replacement. Restore uses the preceding executed attempt's verified exact key. After a validated atomic copy, save `crypto-last-ts-{run_id}-{run_attempt}`, and confirm the new exact cache on this ref before deleting only the explicit predecessor by cache ID. An Actions cache warning may leave the action green; green alone is not save proof. A missing or invalid output/restore or ambiguous listing/history blocks and retains earlier keys. The cache also retains a separate `publication.json`: the last attempt's unknown write deliberately blocks subsequent publication until separately reviewed reconciliation and an exact `reconciled_attempt_key` acknowledgement on manual dispatch. The saved cooldown must elapse even with that acknowledgement. Restoring an older verified cursor does not bypass the latest publication checkpoint. Missing checkpoint or eviction requires reviewed intervention; there is no automatic reset. The history lookup is bounded (1,000 listed rows, at most 100 candidate attempts); do not widen into prefix fallback. A successful first-attempt legacy key can be migrated after validation. If the preceding attempt failed to verify, inspect its publication and the known-good cache, then separately authorize a manual Daily dispatch with `recovery_cache_key=crypto-last-ts-<run>-<attempt>` (or a verified legacy first-attempt key on the same ref). An evicted key cannot be restored by naming it. If the remaining file is missing/unreadable on failure, treat all configured symbols as potentially unfinished; recover the verified cursor before retrying.
+
+**HF batching:** Crypto Daily now coalesces actual changes across symbol/timeframe units; cTrader Daily already hands multiple touched paths per broker to the shared publisher, and the new opt-in path prepares one bounded window. The shared publisher caps each commit at 100 files/32 MiB after remote merge and guards the exact `parent_commit`; Crypto Daily also caps its retained local staged payloads. The controlled 28×15 Crypto fixture measured 399 → 5 actual guarded-commit calls (same timestamp sets and cursor proofs; 420 simulated source units in each, 21 original verified no-ops). This is offline, not production quota or a promise of no 429. A queue controls concurrency, not quota. On `phase=commit http_status=429`, respect the provided cooldown; `unknown` is not proof of failure. Reconcile read-only and never blind-retry. LFS verify authenticates an object against the announced HTTPS destination/OID/size; it does not protect timestamp history. Do not forward action headers or HF credentials to an external destination. `parent_commit` guards replacement; the merge retains old timestamps while equal timestamp values may change.
+
+**cTrader Daily opt-in:** after separately approved cutover, set protected `CTRADER_DAILY_MANIFEST` (v1, see collector `forex/ctrader/AGENTS.md`), `CTRADER_DAILY_STATE_KEY` (base64 encoding of 32 secret bytes), and repository variable `CTRADER_DAILY_ANCHOR_RUN_ID` (existing last pre-onboarding default-branch Daily run; first opt-in is the immediately following run, attempt 1). Use a new lineage for reviewed onboarding. Never put account identity, manifest, raw bars, pending bytes or key in repo, logs, or public artifacts. Schedule uses the manifest; manual dispatch specifies exactly the matching broker/symbol/timeframe, e.g. `icmarkets`, `EURUSD`, `M1`; no `all` and no Daily continuation ID. Re-run means a different attempt, not a reset. Stop rollout for missing/ambiguous history, key, checkpoint, or unauthorized identity; no prefix fallback. Cache keys include a hash-bound scope, run ID, attempt and `prepared`/`settled`; only encrypted ciphertext is cached. Maintain an independently protected recovery copy and key; GitHub cache is evictable. Never adopt the latest HF timestamp to recover lost state. There is no self-service re-import after cache eviction: a separately authorized recovery review must authenticate the retained ciphertext against its original scope/run/attempt/phase and reconcile the frozen intent at a pinned HF revision before any new lineage or reinstatement can be approved. Do not advertise cache-copy retention as automatic restore.
+
+Prepare a single closed-bar window of up to 1,440 nominal periods, capped at the shard boundary. The workflow verifies the encrypted `prepared` generation before publishing; after a possibly sent request it performs only immutable-revision typed-row containment checks, not replay. `settled` means publication or presence (or no intent) was resolved, not interval completeness. The summary and final status expose unresolved coverage; there is no immediate auto-continuation. Hold the confirmed cursor across unproved ranges; replay/forward scans are bounded by 365 calendar days of unresolved span and 32 MiB per generation. A clean weekly Audit is not upstream completeness; its existing Repair flow can fill reported gaps but cannot promote the Daily cursor. Do not reinitialize or discard retained work simply to clear a blocked result.
+
+**Checks and rollout:** from this repo run `python3 -m unittest discover -s tests -p 'test_*daily_cache.py'`. Verify both YAMLs and bash step syntax. No mock proves Actions cache storage or live publication. Coordinate pause/drain and settle unknown writes before collector-then-workflow cutover; separately authorize the narrow existing-shard comparison on two fresh cTrader runners. Roll back workflow first, preserve protected state and keep legacy writers off until reconciliation. Do not blindly restore HF files.
+
 ### cTrader Workflows
 
 The six cTrader workflows use the shared `k-line-collector:latest` image with mounted collector source (no Wine, no SOPS). Deployment status must be verified separately.
@@ -321,7 +318,7 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 | `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → asynchronously dispatches repair |
 | `forex-ctrader-repair.yml` | Manual / workflow_call | shared cTrader job | Gap filling |
 
-The ordinary cTrader daily CI mount normally lacks local Parquet input and may be a no-op; neither a successful job nor queue observation proves HF publication.
+The legacy fresh runner could skip without local Parquet. The opt-in candidate uses a verified HF baseline and encrypted generations. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 
 **Symbol monitoring:** The scheduled run checks Pepperstone and IC Markets daily at 01:17 UTC (09:17 UTC+8). Manual dispatch can select either broker or `all`. The Actions Summary compares `symbol_id` values for each broker against the last published snapshot, using older snapshots with the same account and environment to distinguish first-seen IDs from returns. It lists first-seen enabled/disabled, disabled, re-enabled, missing, reappeared, and renamed symbols, including zero counts on no-change runs. This is sampled observation, not an event feed or a record of the exact change time. A missing ID is not proof of disablement. Only successful, validated exports with changes update the snapshots via the existing PR flow; a pending snapshot PR blocks a subsequent run on that branch. This workflow does not dispatch coverage, backfill, or repair.
 
@@ -335,7 +332,7 @@ The ordinary cTrader daily CI mount normally lacks local Parquet input and may b
 **State cache keys:**
 - `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart` and not in skip mode, fallback prefix `forex-ctrader-backfill-state-{broker}-{chain_id}-`)
   Backfill saves the state cache only when a non-empty `ctrader_run_state*.json` exists and the run is not a preview, and deletes old caches only after `gh cache list` confirms this run's exact key; it deletes only keys of the same chain prefix (exact JSON key compare), never other chains or legacy keys (left to GitHub's 7-day eviction).
-- `forex-ctrader-last-ts-{broker}-{run_id}`
+- `ctrader-daily-v1-{scope}-{run_id}-{run_attempt}-{phase}` — encrypted, exact-only restore
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart`, fallback prefix `forex-ctrader-coverage-state-{broker}-{chain_id}-`)
   Coverage saves the state cache only when a non-empty `coverage_state*.json` exists (step "Check state exists"), and deletes old state caches only after that and only when `gh cache list` confirms this run's exact key. A run that fails before Restore, or whose save fails, keeps the chain's previous cache. Resume an interrupted chain with a new dispatch using `continuation_run_id`, not GitHub "Re-run" (same `run_id`, so the save key already exists and that attempt's progress is not saved).
 
@@ -494,7 +491,7 @@ MT5 and TV retain their separate groups. See the [controlled cutover and rollbac
 | Backfill batch times out | Too many symbols | Re-run with remaining symbols from warning |
 | MT5 login hangs | Broker credentials expired | Update `credentials.enc.yaml` in private repo |
 | TV symbol check fails with timeout | TradingView rate limit | Increase delay in collector config |
-| Cache restore fails | Cache key mismatch or missing state | Inspect the saved key and chain; `force_restart: true` starts fresh and does not resume |
+| Cache restore fails | Cache key mismatch or missing state | Inspect the exact key and workflow. `force_restart` is for intentionally new Backfill/Coverage chains only, not Daily recovery. |
 | HF upload fails | Auth, rate limit, conflict or uncertain outcome | Inspect safe status and unfinished work; never assume success or blindly overwrite |
 | Cloudflare tunnel not detected | cloudflared startup failure | Check `/tmp/cloudflared.log` |
 | OTS secret creation fails | OTS credentials invalid | Check `OTS_USERNAME` and `OTS_API_KEY` |
@@ -622,7 +619,7 @@ jobs:
 ### Optimization Tips
 
 1. Use `--deadline-minutes` to avoid 6-hour timeout
-2. Clean old caches aggressively (each run deletes old caches)
+2. Do not sweep recovery caches. Preserve cTrader Daily encrypted generations; Crypto Daily removes only its exact verified predecessor after a confirmed save. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 3. Use continuation runs for long backfills
 4. Crypto backfill batches run in parallel; retry remaining symbols carefully on contention or deferral
 5. Free disk space at start of heavy workflows

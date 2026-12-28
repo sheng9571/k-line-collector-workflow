@@ -82,7 +82,7 @@ These are operational prerequisites for a separately approved rollout, not evide
 1. Per dataset, pause schedules and manual writers and drain running **and queued** backfill, daily, repair, both audit-to-repair paths, reusable repair jobs, and existing self-dispatched continuations. Disabling schedules alone does not remove queued work. Record run and chain IDs, filters, cache/state and HF HEAD; verify actual running workflow refs, mounted collector source and image. Coordinate local writers. For a forex restoration window also pause MT5, PoC and TV uploads, since all can move the same dataset HEAD. Wait for completion or separately authorize cancellation and verify settlement; a killed legacy request can still land, so a quiet HEAD alone is not proof. Unresolved in-flight writes block that dataset's cutover.
 2. While drained, deploy reviewed collector `main` first, then the workflow changes. Verify actual source/image and GitHub acceptance of YAML. The planned companion runbook is collector `AGENTS.md` §7.8; confirm it exists and matches the deployed version, rather than assuming it is already deployed.
 3. Offline fake-transport tests and a cTrader `skip_hf_upload=true` disposable no-state preview do not prove HF writes. A preview dispatch requires separate authorization and may still contact cTrader/Turso. With authorization, two previews on different outer broker keys can observe shared job exclusion; crypto mixed-level exclusion needs passive observation of independently approved runs or an approved inert non-production rehearsal. Do not dispatch an audit just to create queue pressure: audit may push reports and trigger repair. Without a valid observation, mark scheduling unverified.
-4. A real HF write requires a separately authorized narrow target/action, before/after revisions, and exact timestamp-set containment checks. Record whether it committed, was a verified no-op, or collected nothing. cTrader daily in the ordinary CI mount normally has no local Parquet input and can be a no-op; a prepared local fixture and separately authorized disposable target are needed to establish its write behavior. Empty collection or queue observation is not write proof.
+4. A real HF write requires a separately authorized narrow target/action, before/after revisions, and exact timestamp-set containment checks. Record whether it committed, was a verified no-op, or collected nothing. The previous cTrader Daily used only local Parquet for its cursor; a fresh runner could skip even after a successful HF Backfill. The new opt-in Daily path uses an explicitly verified Backfill baseline and encrypted exact-attempt state, not a remote tail or a new Backfill. See the [Daily recovery runbook](.github/AGENTS.md#daily-recovery-and-publishing). Empty collection or queue observation is not write proof.
 5. After each dataset's own checks, re-enable gradually with separate authorization: daily, repair, then audit; resume saved chains explicitly. Do not implicitly enable MT5 schedules or TV uploads. For the first week inspect canceled/overflow runs, stalled continuations, conflicts/429 deferrals and waits over eight hours.
 
 For rollback, pause and drain again. If reverting both changes, revert workflow YAML first, then collector code, while legacy writers remain off. Reconcile uncertain writes, verify data at the resulting HF HEAD, preserve cache/chain state, and use a separately reviewed restoration where needed. Never roll back HF data by blind overwrite.
@@ -91,7 +91,7 @@ For rollback, pause and drain again. If reverting both changes, revert workflow 
 
 ### Crypto Daily (Automatic)
 
-Runs automatically every day at UTC 02:04. No action required.
+Runs automatically every day at UTC 02:04 on a healthy cache lineage. The runner copies a readable atomic cursor output, verifies the exact current run/attempt cache before cleanup, and reports unfinished work. HF 429 still requires cooldown and unknown-write reconciliation. See the [Daily recovery runbook](.github/AGENTS.md#daily-recovery-and-publishing).
 
 ### Crypto Backfill (Manual)
 
@@ -109,7 +109,7 @@ Runs automatically every Sunday. To run manually:
 
 ### Forex Collection
 
-**MT5 daily mode:** Manual dispatch or continuation; its weekday cron is disabled. cTrader daily is scheduled separately; its ordinary CI mount normally lacks local Parquet input, so it can collect and publish nothing.
+**MT5 daily mode:** Manual dispatch or continuation; its weekday cron is disabled. cTrader Daily now has a separate opt-in candidate that restores an encrypted generation from a verified Backfill baseline; see the [Daily recovery runbook](.github/AGENTS.md#daily-recovery-and-publishing).
 
 **Backfill mode (manual):**
 1. Actions → Forex K-line Collection → Run workflow
