@@ -314,7 +314,7 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
-| `forex-ctrader-symbol-update.yml` | Manual | none | Export symbol list → PR |
+| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare both broker symbol lists → Actions Summary; PR on changes |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → PR |
 | `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF + self-trigger |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | per-broker outer + shared cTrader job | Daily incremental |
@@ -322,6 +322,8 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 | `forex-ctrader-repair.yml` | Manual / workflow_call | shared cTrader job | Gap filling |
 
 The ordinary cTrader daily CI mount normally lacks local Parquet input and may be a no-op; neither a successful job nor queue observation proves HF publication.
+
+**Symbol monitoring:** The scheduled run checks Pepperstone and IC Markets daily at 01:17 UTC (09:17 UTC+8). Manual dispatch can select either broker or `all`. The Actions Summary compares `symbol_id` values for each broker against the last published snapshot, using older snapshots with the same account and environment to distinguish first-seen IDs from returns. It lists first-seen enabled/disabled, disabled, re-enabled, missing, reappeared, and renamed symbols, including zero counts on no-change runs. This is sampled observation, not an event feed or a record of the exact change time. A missing ID is not proof of disablement. Only successful, validated exports with changes update the snapshots via the existing PR flow; a pending snapshot PR blocks a subsequent run on that branch. This workflow does not dispatch coverage, backfill, or repair.
 
 **Key differences from MT5 workflows:**
 - Uses shared `k-line-collector:latest` image (no Wine, no dedicated image)

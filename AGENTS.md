@@ -77,7 +77,7 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 | `forex-kline-collection.yml` | Manual / continuation (cron disabled) | per broker/mode | MT5 K-line collection |
 | `forex-symbol-update.yml` | Manual | none | Update symbol metadata, create PR |
 | `forex-poc.yml` | Manual | none | Interactive MT5 debugging via noVNC |
-| `forex-ctrader-symbol-update.yml` | Manual | none | Export cTrader symbol list, create PR |
+| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare broker symbol snapshots, summarize each run, PR on changes |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → auto-merged PR |
 | `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | per-broker outer + shared cTrader job | Daily incremental |
