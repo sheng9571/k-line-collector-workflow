@@ -120,7 +120,7 @@ k-line-collector/                   # Private repo (source code)
 
 **Timeout:** 350 minutes per job, `--deadline-minutes 315` enforced in CLI
 
-**Remaining Symbols:** If timeout occurs, remaining symbols are written to `/tmp/remaining_symbols.txt` and logged as `::warning::`. Re-run with those symbols.
+**Remaining Symbols:** On a graceful deadline stop or an unconfirmed upload, unfinished symbols are written to `/tmp/remaining_symbols.txt` in the container and logged by the runner's `always()` step. All 11 jobs mount `/tmp/collector-output` as the container's `/tmp` and give only that directory mode `1777` (sticky, like `/tmp`) so the non-root collector can write there. For upload failures, inspect the safe `HF publication` log and reconcile any unknown write before retrying unfinished work.
 
 ### crypto-audit.yml
 
