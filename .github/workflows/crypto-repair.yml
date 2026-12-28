@@ -3,6 +3,10 @@ name: Crypto Repair
 on:
   workflow_call:
     inputs:
+      report_sha:
+        description: 'Full commit SHA containing the audit report'
+        required: true
+        type: string
       symbols:
         description: 'Symbols to repair (comma-separated, or leave empty for all)'
         required: false
@@ -20,9 +24,15 @@ on:
         required: true
       HF_TOKEN_CRYPTO:
         required: true
+      HF_REPO_CRYPTO:
+        required: true
 
   workflow_dispatch:
     inputs:
+      report_sha:
+        description: 'Optional full commit SHA containing the audit report'
+        required: false
+        default: ''
       symbols:
         description: 'Symbols to repair (comma-separated, or leave empty for all)'
         required: false
@@ -34,17 +44,44 @@ on:
 
 concurrency:
   group: crypto-repair
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   repair:
+    concurrency:
+      group: hf-write-kline-crypto
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
+      - name: Validate report revision
+        env:
+          REPORT_SHA: ${{ inputs.report_sha }}
+          HF_REPO_CRYPTO: ${{ secrets.HF_REPO_CRYPTO }}
+          DIRECT_MANUAL: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.workflow_ref, format('{0}/.github/workflows/crypto-repair.yml@', github.repository)) }}
+        run: |
+          if [ "$DIRECT_MANUAL" != "true" ]; then
+            if ! [[ "$HF_REPO_CRYPTO" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || [[ "$HF_REPO_CRYPTO" == *..* || "$HF_REPO_CRYPTO" == *--* || "$HF_REPO_CRYPTO" == *.-* || "$HF_REPO_CRYPTO" == *-. || "$HF_REPO_CRYPTO" == *- || "$HF_REPO_CRYPTO" == *. ]]; then
+              echo "Invalid or missing repair destination" >&2
+              exit 1
+            fi
+          fi
+          if [ -z "$REPORT_SHA" ] && [ "$DIRECT_MANUAL" = "true" ]; then
+            exit 0
+          fi
+          if ! [[ "$REPORT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid or missing report revision" >&2
+            exit 1
+          fi
+
       - name: Checkout workflow repo
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.report_sha || github.sha }}
 
       - name: Login to ghcr.io
         uses: docker/login-action@v3
@@ -57,33 +94,34 @@ jobs:
         run: git clone --depth 1 https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git
 
       - name: Run repair
+        env:
+          SYMBOLS: ${{ inputs.symbols }}
+          TIMEFRAMES: ${{ inputs.timeframes }}
+          HF_TOKEN_CRYPTO: ${{ secrets.HF_TOKEN_CRYPTO }}
+          HF_REPO_CRYPTO: ${{ secrets.HF_REPO_CRYPTO }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
           mkdir -p /tmp/repair-output
           chmod -R 777 /tmp/repair-output
-
-          # Build CLI args (symbols and timeframes are optional)
-          CLI_ARGS=""
-          
-          if [ -n "${{ inputs.symbols }}" ]; then
-            CLI_ARGS="$CLI_ARGS --symbols ${{ inputs.symbols }}"
+          args=()
+          if [ -n "$SYMBOLS" ]; then
+            [[ "$SYMBOLS" =~ ^[A-Za-z0-9_,.-]+$ ]] || { echo "Invalid symbols" >&2; exit 1; }
+            args+=(--symbols "$SYMBOLS")
           fi
-          
-          if [ -n "${{ inputs.timeframes }}" ]; then
-            CLI_ARGS="$CLI_ARGS --timeframes ${{ inputs.timeframes }}"
+          if [ -n "$TIMEFRAMES" ]; then
+            [[ "$TIMEFRAMES" =~ ^[A-Za-z0-9_,.-]+$ ]] || { echo "Invalid timeframes" >&2; exit 1; }
+            args+=(--timeframes "$TIMEFRAMES")
           fi
-
-          echo "Running: crypto repair $CLI_ARGS"
-
           docker run --rm \
-            -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
-            -e HF_REPO_CRYPTO=${{ secrets.HF_REPO_CRYPTO }} \
+            -e HF_TOKEN_CRYPTO \
+            -e HF_REPO_CRYPTO \
             -e AUDIT_JSON_PATH=/app/audit/audit.json \
             -v /tmp/repair-output:/app/data \
-            -v ${{ github.workspace }}/reports/crypto:/app/audit:ro \
-            -v ${{ github.workspace }}/k-line-collector/common:/app/common:ro \
-            -v ${{ github.workspace }}/k-line-collector/crypto:/app/crypto:ro \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            crypto repair $CLI_ARGS
+            -v "$GITHUB_WORKSPACE/reports/crypto:/app/audit:ro" \
+            -v "$GITHUB_WORKSPACE/k-line-collector/common:/app/common:ro" \
+            -v "$GITHUB_WORKSPACE/k-line-collector/crypto:/app/crypto:ro" \
+            "ghcr.io/$REPOSITORY_OWNER/k-line-collector:latest" \
+            crypto repair "${args[@]}"
 
       - name: Show repair report
         if: always()

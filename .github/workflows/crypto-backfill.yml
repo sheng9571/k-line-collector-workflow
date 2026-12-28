@@ -13,8 +13,9 @@ on:
         default: 'all'
 
 concurrency:
-  group: crypto-backfill
+  group: hf-write-kline-crypto
   cancel-in-progress: false
+  queue: max
 
 jobs:
   # Custom symbols job: runs only when symbols input is provided

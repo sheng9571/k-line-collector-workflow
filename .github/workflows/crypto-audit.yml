@@ -8,15 +8,27 @@ on:
 
 concurrency:
   group: crypto-audit
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   audit:
     runs-on: ubuntu-latest
+    outputs:
+      report_sha: ${{ steps.publish.outputs.report_sha }}
     permissions:
       contents: write
 
     steps:
+      - name: Validate audit destination
+        env:
+          HF_REPO_CRYPTO: ${{ secrets.HF_REPO_CRYPTO }}
+        run: |
+          if ! [[ "$HF_REPO_CRYPTO" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || [[ "$HF_REPO_CRYPTO" == *..* || "$HF_REPO_CRYPTO" == *--* || "$HF_REPO_CRYPTO" == *.-* || "$HF_REPO_CRYPTO" == *-. || "$HF_REPO_CRYPTO" == *- || "$HF_REPO_CRYPTO" == *. ]]; then
+            echo "Invalid or missing audit destination" >&2
+            exit 1
+          fi
+
       - name: Checkout workflow repo
         uses: actions/checkout@v4
 
@@ -31,13 +43,17 @@ jobs:
         run: git clone --depth 1 https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git
 
       - name: Run audit
+        env:
+          HF_TOKEN_CRYPTO: ${{ secrets.HF_TOKEN_CRYPTO }}
+          HF_REPO_CRYPTO: ${{ secrets.HF_REPO_CRYPTO }}
         run: |
+          rm -rf /tmp/audit-output
           mkdir -p /tmp/audit-output/reports/crypto
           chmod -R 777 /tmp/audit-output
 
           docker run --rm \
-            -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
-            -e HF_REPO_CRYPTO=${{ secrets.HF_REPO_CRYPTO }} \
+            -e HF_TOKEN_CRYPTO \
+            -e HF_REPO_CRYPTO \
             -e AUDIT_OUTPUT_DIR=/tmp/audit-output \
             -v /tmp/audit-output:/tmp/audit-output \
             -v ${{ github.workspace }}/k-line-collector/common:/app/common:ro \
@@ -47,15 +63,12 @@ jobs:
 
       - name: Copy reports into repo
         run: |
-          # Clean up old structure (per-symbol dirs)
+          test -f /tmp/audit-output/reports/crypto/audit.json
           rm -rf reports/crypto
-          
-          # Copy new structure
-          if [ -d /tmp/audit-output/reports ]; then
-            cp -r /tmp/audit-output/reports .
-          fi
+          cp -r /tmp/audit-output/reports .
 
       - name: Commit and push reports
+        id: publish
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -64,15 +77,22 @@ jobs:
             echo "No changes to commit."
           else
             git commit -m "audit: update crypto k-line gap reports [skip ci]"
-            git push
           fi
+          git push
+          report_sha="$(git rev-parse HEAD)"
+          [[ "$report_sha" =~ ^[0-9a-f]{40}$ ]]
+          git show "$report_sha:reports/crypto/audit.json" | cmp - /tmp/audit-output/reports/crypto/audit.json
+          echo "report_sha=$report_sha" >> "$GITHUB_OUTPUT"
 
   repair:
     needs: audit
     permissions:
       contents: write
     uses: ./.github/workflows/crypto-repair.yml
+    with:
+      report_sha: ${{ needs.audit.outputs.report_sha }}
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
       K_LINE_COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
       HF_TOKEN_CRYPTO: ${{ secrets.HF_TOKEN_CRYPTO }}
+      HF_REPO_CRYPTO: ${{ secrets.HF_REPO_CRYPTO }}

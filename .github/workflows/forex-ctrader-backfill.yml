@@ -36,9 +36,14 @@ on:
 concurrency:
   group: forex-ctrader-backfill-${{ inputs.broker }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   backfill:
+    concurrency:
+      group: hf-write-kline-forex-ctrader
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:

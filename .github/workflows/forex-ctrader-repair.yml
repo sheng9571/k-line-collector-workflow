@@ -4,9 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker (icmarkets / pepperstone / all)'
+        description: 'Broker (icmarkets / pepperstone)'
+        required: true
+        default: 'icmarkets'
+      report_source:
+        description: 'audit (requires report SHA) or manual'
         required: false
-        default: 'all'
+        default: 'audit'
+      report_sha:
+        description: 'Full report commit SHA'
+        required: false
+        default: ''
       symbols:
         description: 'Comma-separated symbol override (leave empty for all)'
         required: false
@@ -19,20 +27,65 @@ on:
     inputs:
       broker:
         type: string
-        default: 'all'
+        default: 'icmarkets'
+      report_source:
+        type: string
+        default: 'audit'
+      report_sha:
+        type: string
+        default: ''
 
 jobs:
   repair:
+    concurrency:
+      group: hf-write-kline-forex-ctrader
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
 
     steps:
+      - name: Validate report routing
+        id: route
+        env:
+          BROKER: ${{ inputs.broker }}
+          REPORT_SOURCE: ${{ inputs.report_source || 'audit' }}
+          REPORT_SHA: ${{ inputs.report_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          case "$BROKER" in icmarkets|pepperstone) ;; *) echo 'Invalid broker' >&2; exit 1 ;; esac
+          case "$REPORT_SOURCE" in audit|manual) ;; *) echo 'Invalid report source' >&2; exit 1 ;; esac
+          if [ -n "$REPORT_SHA" ]; then
+            [[ "$REPORT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid report SHA' >&2; exit 1; }
+          elif [ "$REPORT_SOURCE" != manual ] || [ "$EVENT_NAME" != workflow_dispatch ]; then
+            echo 'A full report SHA is required' >&2; exit 1
+          fi
+          echo "ref=$REPORT_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Checkout workflow repo
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.route.outputs.ref }}
+
+      - name: Validate report identity
+        env:
+          BROKER: ${{ inputs.broker }}
+        run: |
+          python3 - "$BROKER" <<'PYCODE'
+          import json, sys
+          broker = sys.argv[1]
+          with open(f"reports/forex/ctrader/ctrader_audit_{broker}.json", encoding="utf-8") as f:
+              report = json.load(f)
+          if not isinstance(report, dict) or report.get("broker") != broker or not isinstance(report.get("results"), list):
+              raise SystemExit("Invalid audit report or broker identity")
+          PYCODE
 
       - name: Clone collector repo
+        env:
+          COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
           git clone --depth 1 \
-            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            "https://x-access-token:${COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
       - name: Login to ghcr.io
@@ -43,30 +96,35 @@ jobs:
           password: ${{ secrets.GHCR_PAT }}
 
       - name: Pull k-line-collector image
-        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        run: docker pull "$IMAGE"
 
       - name: Run repair
+        env:
+          BROKER: ${{ inputs.broker }}
+          SYMBOLS: ${{ inputs.symbols }}
+          TIMEFRAMES: ${{ inputs.timeframes }}
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          HF_TOKEN_FOREX: ${{ secrets.HF_TOKEN_FOREX }}
+          HF_REPO_FOREX: ${{ secrets.HF_REPO_FOREX }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: |
-          BROKER="${{ inputs.broker || 'all' }}"
+          set -euo pipefail
           mkdir -p /tmp/ctrader-output
           chmod 777 /tmp/ctrader-output
-
-          ARGS="--mode repair --broker ${BROKER}"
-          [ -n "${{ inputs.symbols }}" ]    && ARGS="$ARGS --symbols ${{ inputs.symbols }}"
-          [ -n "${{ inputs.timeframes }}" ] && ARGS="$ARGS --timeframes ${{ inputs.timeframes }}"
-
+          args=(--broker "$BROKER")
+          [ -z "$SYMBOLS" ] || args+=(--symbols "$SYMBOLS")
+          [ -z "$TIMEFRAMES" ] || args+=(--timeframes "$TIMEFRAMES")
           docker run --rm \
-            -e TURSO_DATABASE_URL=${{ secrets.TURSO_DATABASE_URL }} \
-            -e TURSO_AUTH_TOKEN=${{ secrets.TURSO_AUTH_TOKEN }} \
-            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
-            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
-            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
-            -v ${{ github.workspace }}/collector/common:/app/common:ro \
+            -e TURSO_DATABASE_URL -e TURSO_AUTH_TOKEN -e HF_TOKEN_FOREX -e HF_REPO_FOREX \
+            -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
+            -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
             -v /tmp/ctrader-output:/app/data/forex-ctrader \
-            -v ${{ github.workspace }}/reports/forex/ctrader:/app/audit:ro \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            forex-ctrader repair $ARGS \
-              --audit-json /app/audit/ctrader_audit.json \
+            -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/audit:ro" \
+            "$IMAGE" forex-ctrader repair "${args[@]}" \
+              --audit-json "/app/audit/ctrader_audit_${BROKER}.json" \
               --output-json /app/data/forex-ctrader/repair_report.json
 
       - name: Fix output permissions
