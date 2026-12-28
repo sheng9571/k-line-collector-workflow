@@ -71,7 +71,7 @@ k-line-collector/                   # Private repo (source code)
 
 **Schedule:** Daily at UTC 02:04 (after Binance daily close)
 
-**Concurrency:** `crypto-daily`, cancel-in-progress
+**Concurrency:** outer `crypto-daily` and shared `hf-write-kline-crypto` on `collect`; both queue without cancellation.
 
 **Flow:**
 1. Login to ghcr.io, clone collector repo
@@ -96,7 +96,7 @@ k-line-collector/                   # Private repo (source code)
 
 **Trigger:** Manual only (`workflow_dispatch`)
 
-**Concurrency:** `crypto-backfill`, no cancel (long-running)
+**Concurrency:** workflow-level `hf-write-kline-crypto`, no cancel, queue max; the ten batch jobs remain parallel.
 
 **Inputs:**
 | Input | Description | Default |
@@ -126,18 +126,18 @@ k-line-collector/                   # Private repo (source code)
 
 **Schedule:** Sunday at UTC 06:00
 
-**Concurrency:** `crypto-audit`, cancel-in-progress
+**Concurrency:** outer `crypto-audit`, no cancel, queue max; the audit and reusable-workflow caller do not hold the shared crypto group.
 
 **Permissions:** `contents: write`
 
 **Flow:**
 1. Checkout workflow repo
 2. Run `crypto audit` command in Docker container
-3. Scan all parquet shards on HuggingFace
+3. Inspect selected parquet shards on HuggingFace; fail if scope cannot be fully inspected
 4. Detect missing candles (gaps)
 5. Generate `reports/crypto/audit.json`
-6. Commit and push reports (`[skip ci]` in commit message)
-7. Auto-trigger `crypto-repair.yml` via `workflow_call`
+6. After successful audit, commit and push reports (`[skip ci]`), then verify committed bytes match fresh output
+7. Pass the exact report commit SHA to `crypto-repair.yml` via `workflow_call`; failures block the call
 
 **Output Schema (`reports/crypto/audit.json`):**
 ```json
@@ -169,16 +169,17 @@ k-line-collector/                   # Private repo (source code)
 
 **Trigger:** Manual (`workflow_dispatch`) or auto-triggered by crypto-audit (`workflow_call`)
 
-**Concurrency:** `crypto-repair`, cancel-in-progress
+**Concurrency:** outer `crypto-repair` and shared `hf-write-kline-crypto` on `repair`, both no cancel and queue max.
 
 **Inputs:**
 | Input | Description | Default |
 |-------|-------------|---------|
+| `report_sha` | Full report commit SHA; required for `workflow_call` | empty for manual dispatch only |
 | `symbols` | Comma-separated symbols to repair | empty (all from audit.json) |
 | `timeframes` | Comma-separated timeframes to repair | empty (all from audit.json) |
 
 **Flow:**
-1. Checkout workflow repo (to access `reports/crypto/audit.json`)
+1. Validate report SHA and checkout that immutable commit for automatic calls; manual dispatch without SHA uses its checkout
 2. Run `crypto repair` command with gap information
 3. For each gap, fetch candles from Binance REST API (`/api/v3/klines`)
 4. Write repaired data to parquet
@@ -193,7 +194,7 @@ k-line-collector/                   # Private repo (source code)
 
 ### forex-kline-collection.yml
 
-**Schedule:** Mon-Fri at UTC 21:00 (Tue-Sat 05:00 UTC+8)
+**Trigger:** Manual dispatch and continuation; the Mon-Fri UTC 21:00 cron is commented out.
 
 **Concurrency:** `forex-collection-{broker}-{mode}`, cancel daily mode only (preserve backfill)
 
@@ -309,16 +310,18 @@ k-line-collector/                   # Private repo (source code)
 
 ### cTrader Workflows
 
-All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` image (no Wine, no SOPS).
+The six cTrader workflows use the shared `k-line-collector:latest` image with mounted collector source (no Wine, no SOPS). Deployment status must be verified separately.
 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
 | `forex-ctrader-symbol-update.yml` | Manual | none | Export symbol list → PR |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → PR |
-| `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per broker `forex-ctrader-backfill-{broker}`, no-cancel | Historical backfill → HF + self-trigger |
-| `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | cancel-in-progress per broker | Daily incremental |
-| `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → triggers repair |
-| `forex-ctrader-repair.yml` | Manual + workflow_call from audit | none | Gap filling |
+| `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF + self-trigger |
+| `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | per-broker outer + shared cTrader job | Daily incremental |
+| `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → asynchronously dispatches repair |
+| `forex-ctrader-repair.yml` | Manual / workflow_call | shared cTrader job | Gap filling |
+
+The ordinary cTrader daily CI mount normally lacks local Parquet input and may be a no-op; neither a successful job nor queue observation proves HF publication.
 
 **Key differences from MT5 workflows:**
 - Uses shared `k-line-collector:latest` image (no Wine, no dedicated image)
@@ -342,7 +345,7 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 
 **Backfill preview (`skip_hf_upload=true`):** no HF secrets, no state restore/save/delete, no continuation; combining it with `continuation_run_id` is rejected. Artifact `ctrader-backfill-preview-{broker}-{run_id}` (3 days): `**/*.parquet`, `ctrader_output.json`, `symbol_exports/` from the output dir, no state. A preview state cannot rejoin a formal chain; real uploads need a new dispatch.
 
-**Backfill chain rules:** resume an interrupted chain with a new dispatch using `continuation_run_id` = chain ID, not GitHub "Re-run" (same `run_id`: the save key already exists and that attempt's progress is not saved). Do not start a second chain for the same broker while one runs (the newly queued run replaces the pending continuation). Deploy the collector to `main` before this workflow. Details, rollback and live prerequisites: collector `forex/ctrader/AGENTS.md` §9 and §13.1.
+**Backfill chain rules:** resume an interrupted chain with a new dispatch using `continuation_run_id` = chain ID, `force_restart=false`, and `skip_hf_upload=false`, not GitHub "Re-run" (same `run_id`: the save key already exists and that attempt's progress is not saved). Do not start a duplicate active chain for the same broker; queued entries can overflow or stall and need monitoring. Deploy the collector to `main` before this workflow, only after review and separate authorization. Details, rollback and live prerequisites: collector `forex/ctrader/AGENTS.md` §9 and §13.1.
 
 **Coverage results:** the final run of a chain opens one PR `auto/ctrader-coverage-{run_id}` with `reports/forex/ctrader/coverage_{broker}.json` (cumulative per broker; new results are merged into the existing table) and enables auto-merge (squash) with `GITHUB_TOKEN`. A new chain fails while an `auto/ctrader-coverage-*` PR is open. Details: collector `forex/ctrader/AGENTS.md` §7.
 
@@ -452,17 +455,30 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 
 ---
 
+### Audit reports and repair handoff (candidate)
+
+Both audits fail nonzero on incomplete listing/read, invalid timestamps, deadlines or output-publication failure. Fresh outputs are staged until the selected invocation succeeds; never use stale or partial reports after failure. A successfully established empty read/listing is distinct from an error and known gaps remain reportable. Rerun failed audits in a fresh output directory. Audit coverage is limited to observed ranges, not proof of upstream completeness.
+
+Crypto calls reusable repair only after successful audit, report push and verification that committed bytes match fresh output. Automatic audit and reusable repair require a valid, nonempty `HF_REPO_CRYPTO` dataset secret; the audit explicitly forwards it to repair, and both validate it before checkout. A missing or invalid automatic destination fails rather than falling back to the checked-in dataset. The called workflow also requires the full report commit SHA before checkout and cannot fall back. Manual `workflow_dispatch` retains its existing destination behavior and may omit the SHA and use its checked-out report, without current-run freshness assurance. This describes the candidate workflow, not a live GitHub verification.
+
+Scheduled or default `all` cTrader audit runs `icmarkets` and `pepperstone` separately and sequentially in fresh directories; an explicit broker selects only that broker. All selected audits and broker identities must succeed before any report is copied or committed. Reports are pushed to `reports/forex/ctrader/ctrader_audit_{broker}.json` and committed bytes checked against fresh outputs before dispatch. Each automatic repair receives one matching broker, `report_source=audit`, and the full report commit SHA; it checks out that immutable commit and validates the report's broker before repair. Automatic repair never uses `broker=all`. `report_source` defaults to `audit`: omitted or `audit` requires a valid full SHA before checkout, and unknown values fail. Only explicit `manual` on manual dispatch permits a missing SHA and the checked-out broker report, with identity validation but no audit-run freshness claim; this marker is routing intent, not authentication. A failure before dispatch sends none. Dispatches themselves are not atomic: if a later dispatch fails, inspect already-dispatched brokers and do not blindly retry them.
+
+Report SHAs pin report bytes, not HF state. These are candidate behaviors backed by offline fixtures, not evidence of deployed or live behavior. Separate authorization is required for dispatch and writes; follow the pause/drain and rollback steps below.
+
 ## 6. Concurrency Groups
 
-| Group | Workflows | Behavior |
-|-------|-----------|----------|
-| `crypto-daily` | crypto-daily | cancel-in-progress |
-| `crypto-backfill` | crypto-backfill | no cancel (long-running) |
-| `crypto-audit` | crypto-audit | cancel-in-progress |
-| `crypto-repair` | crypto-repair | cancel-in-progress |
-| `forex-collection-{broker}-{mode}` | forex-kline-collection | cancel daily, preserve backfill |
-| `tv-fx-collection-{mode}` | tv-fx-kline-collection | no cancel |
-| `tv-symbol-check-forex` | tv-symbol-check-forex | no cancel |
+| Group | Placement and members |
+|-------|-----------------------|
+| `hf-write-kline-crypto` | Workflow-level crypto backfill; job-level crypto daily `collect` and crypto repair `repair` |
+| `crypto-daily`, `crypto-repair`, `crypto-audit` | Outer workflow groups for their respective workflows |
+| `hf-write-kline-forex-ctrader` | Job-level cTrader backfill `backfill`, daily `daily`, and repair `repair`, including backfill previews |
+| `forex-ctrader-backfill-{broker}`, `forex-ctrader-daily-{broker or all}` | Outer workflow groups for their respective cTrader workflows |
+
+All groups above use `cancel-in-progress: false` and `queue: max`. Crypto audit retains its outer group only; its reusable repair caller does not hold the shared group, but the called repair job does. cTrader audit asynchronously dispatches repair and does not join the shared group; coverage, symbol export, MT5, MT5 PoC, and TV do not join it. Crypto backfill's ten batch jobs remain parallel inside one grouped workflow. Outer and shared groups are intentionally distinct, preventing a parent from waiting on its own shared-group child.
+
+`queue: max` permits at most 100 pending entries per group; overflow cancels arrivals. Ordering is based on when entries begin waiting, not dispatch time; there is no eight-hour, eventual-execution, or cross-repository guarantee. Monitor overflow and stalled chains. For a cTrader backfill continuation, retain the original chain ID and dispatch a new run with `continuation_run_id` set to it, `force_restart=false`, and `skip_hf_upload=false`, not GitHub “Re-run”; do not start duplicate active chains. For crypto, use the reported remaining symbols. Queueing limits contention; it is not an atomic HF write guard and does not protect against local or legacy writers.
+
+MT5 and TV retain their separate groups. See the [controlled cutover and rollback runbook](../README.md#controlled-hf-writer-cutover-and-rollback).
 
 ---
 
@@ -476,8 +492,8 @@ All 6 cTrader workflows are live. They use the shared `k-line-collector:latest` 
 | Backfill batch times out | Too many symbols | Re-run with remaining symbols from warning |
 | MT5 login hangs | Broker credentials expired | Update `credentials.enc.yaml` in private repo |
 | TV symbol check fails with timeout | TradingView rate limit | Increase delay in collector config |
-| Cache restore fails | Cache key mismatch | Use `force_restart: true` |
-| HF upload fails | Token expired | Regenerate `HF_TOKEN_*` secrets |
+| Cache restore fails | Cache key mismatch or missing state | Inspect the saved key and chain; `force_restart: true` starts fresh and does not resume |
+| HF upload fails | Auth, rate limit, conflict or uncertain outcome | Inspect safe status and unfinished work; never assume success or blindly overwrite |
 | Cloudflare tunnel not detected | cloudflared startup failure | Check `/tmp/cloudflared.log` |
 | OTS secret creation fails | OTS credentials invalid | Check `OTS_USERNAME` and `OTS_API_KEY` |
 
@@ -526,6 +542,8 @@ Then access noVNC via OneTimeSecret link in workflow logs.
 
 ### New Market Checklist
 
+Before adding a writer, inventory its HF dataset, all token aliases, source mounts and existing writer/queue groups; coordinate the protected publication contract. A group alone does not make writes atomic.
+
 1. Create `{market}-daily.yml` for daily collection
 2. Create `{market}-backfill.yml` for historical backfill
 3. Create `{market}-audit.yml` for integrity checks
@@ -545,8 +563,10 @@ on:
 
 concurrency:
   group: {market}-daily
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
+# Template only: choose groups/placement from the approved writer inventory.
 jobs:
   collect:
     runs-on: ubuntu-latest
@@ -602,5 +622,5 @@ jobs:
 1. Use `--deadline-minutes` to avoid 6-hour timeout
 2. Clean old caches aggressively (each run deletes old caches)
 3. Use continuation runs for long backfills
-4. Run backfills in parallel batches
+4. Crypto backfill batches run in parallel; retry remaining symbols carefully on contention or deferral
 5. Free disk space at start of heavy workflows

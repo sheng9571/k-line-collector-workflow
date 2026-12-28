@@ -22,9 +22,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Clone collector repo
+        env:
+          COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
           git clone --depth 1 \
-            https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git \
+            "https://x-access-token:${COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
       - name: Login to ghcr.io
@@ -35,49 +37,92 @@ jobs:
           password: ${{ secrets.GHCR_PAT }}
 
       - name: Pull k-line-collector image
-        run: docker pull ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
-
-      - name: Run audit
-        run: |
-          BROKER="${{ inputs.broker || 'all' }}"
-          mkdir -p /tmp/ctrader-audit
-          chmod 777 /tmp/ctrader-audit
-
-          docker run --rm \
-            -e HF_TOKEN_FOREX=${{ secrets.HF_TOKEN_FOREX }} \
-            -e HF_REPO_FOREX=${{ secrets.HF_REPO_FOREX }} \
-            -e SKIP_HF_UPLOAD=1 \
-            -v ${{ github.workspace }}/collector/forex:/app/forex:ro \
-            -v ${{ github.workspace }}/collector/common:/app/common:ro \
-            -v /tmp/ctrader-audit:/app/data/forex-ctrader/audit \
-            ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            forex-ctrader audit \
-              --broker "${BROKER}" \
-              --audit-output-dir /app/data/forex-ctrader/audit
-
-      - name: Fix output permissions
-        if: always()
-        run: sudo chmod -R 777 /tmp/ctrader-audit || true
-
-      - name: Copy audit output to reports
-        run: |
-          mkdir -p reports/forex/ctrader
-          if [ -f /tmp/ctrader-audit/ctrader_audit.json ]; then
-            cp /tmp/ctrader-audit/ctrader_audit.json reports/forex/ctrader/ctrader_audit.json
-          fi
-
-      - name: Commit and push audit results
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add reports/forex/ctrader/ctrader_audit.json || true
-          git diff --staged --quiet || \
-            git commit -m "chore: update cTrader audit results [skip ci]"
-          git push
-
-      - name: Trigger repair workflow
-        run: |
-          gh workflow run forex-ctrader-repair.yml \
-            --field broker="${{ inputs.broker || 'all' }}"
         env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        run: docker pull "$IMAGE"
+
+      - name: Run and validate all selected audits
+        env:
+          BROKER: ${{ inputs.broker || 'all' }}
+          HF_TOKEN_FOREX: ${{ secrets.HF_TOKEN_FOREX }}
+          HF_REPO_FOREX: ${{ secrets.HF_REPO_FOREX }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
+        run: |
+          set -euo pipefail
+          case "$BROKER" in
+            all) brokers=(icmarkets pepperstone) ;;
+            icmarkets|pepperstone) brokers=("$BROKER") ;;
+            *) echo 'Invalid broker' >&2; exit 1 ;;
+          esac
+          root="$(mktemp -d "${RUNNER_TEMP}/ctrader-audit.XXXXXXXX")"
+          echo "AUDIT_ROOT=$root" >> "$GITHUB_ENV"
+          for broker in "${brokers[@]}"; do
+            mkdir "$root/$broker"
+            chmod 777 "$root/$broker"
+            docker run --rm \
+              -e HF_TOKEN_FOREX -e HF_REPO_FOREX -e SKIP_HF_UPLOAD=1 \
+              -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
+              -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+              -v "$root/$broker:/app/data/forex-ctrader/audit" \
+              "$IMAGE" forex-ctrader audit --broker "$broker" \
+                --audit-output-dir /app/data/forex-ctrader/audit
+            python3 - "$root/$broker/ctrader_audit.json" "$broker" <<'PYCODE'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              report = json.load(f)
+          if not isinstance(report, dict) or report.get("broker") != sys.argv[2] or not isinstance(report.get("results"), list):
+              raise SystemExit("Invalid audit report or broker identity")
+          PYCODE
+          done
+
+      - name: Copy, push and verify reports
+        id: publish
+        env:
+          BROKER: ${{ inputs.broker || 'all' }}
+        run: |
+          set -euo pipefail
+          case "$BROKER" in
+            all) brokers=(icmarkets pepperstone) ;;
+            icmarkets|pepperstone) brokers=("$BROKER") ;;
+            *) exit 1 ;;
+          esac
+          mkdir -p reports/forex/ctrader
+          for broker in "${brokers[@]}"; do
+            cp "$AUDIT_ROOT/$broker/ctrader_audit.json" "reports/forex/ctrader/ctrader_audit_${broker}.json"
+            git add "reports/forex/ctrader/ctrader_audit_${broker}.json"
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          if ! git diff --cached --quiet; then
+            git commit -m 'chore: update cTrader audit results [skip ci]'
+          fi
+          sha="$(git rev-parse HEAD)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          git push
+          for broker in "${brokers[@]}"; do
+            git show "$sha:reports/forex/ctrader/ctrader_audit_${broker}.json" | cmp - "$AUDIT_ROOT/$broker/ctrader_audit.json"
+          done
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger repair workflows
+        env:
+          BROKER: ${{ inputs.broker || 'all' }}
+          REPORT_SHA: ${{ steps.publish.outputs.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$REPORT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          case "$BROKER" in
+            all) brokers=(icmarkets pepperstone) ;;
+            icmarkets|pepperstone) brokers=("$BROKER") ;;
+            *) exit 1 ;;
+          esac
+          dispatched=()
+          for broker in "${brokers[@]}"; do
+            if gh workflow run forex-ctrader-repair.yml --field "broker=$broker" --field report_source=audit --field "report_sha=$REPORT_SHA"; then
+              dispatched+=("$broker")
+            else
+              echo "::error::Repair dispatch failed for $broker; already dispatched: ${dispatched[*]:-none}. Do not blindly retry dispatched brokers."
+              exit 1
+            fi
+          done

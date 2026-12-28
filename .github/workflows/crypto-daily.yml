@@ -8,10 +8,15 @@ on:
 
 concurrency:
   group: crypto-daily
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   collect:
+    concurrency:
+      group: hf-write-kline-crypto
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       actions: write  # Required to delete old caches
