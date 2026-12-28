@@ -37,6 +37,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -79,6 +80,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -120,6 +122,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -161,6 +164,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -202,6 +206,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -243,6 +248,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -284,6 +290,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -325,6 +332,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -366,6 +374,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -407,6 +416,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
@@ -448,6 +458,7 @@ jobs:
       - name: Run backfill
         run: |
           mkdir -p /tmp/collector-output
+          chmod 1777 /tmp/collector-output
 
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
