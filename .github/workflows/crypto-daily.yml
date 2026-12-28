@@ -5,6 +5,15 @@ on:
     # UTC 02:04 daily - after Binance daily data is finalized
     - cron: '4 2 * * *'
   workflow_dispatch:
+    inputs:
+      recovery_cache_key:
+        description: 'Recovery only: exact key of an independently verified Crypto Daily cache on this ref'
+        required: false
+        type: string
+      reconciled_attempt_key:
+        description: 'Recovery only: exact last attempt key after separately reviewed HF reconciliation'
+        required: false
+        type: string
 
 concurrency:
   group: crypto-daily
@@ -18,8 +27,10 @@ jobs:
       cancel-in-progress: false
       queue: max
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     permissions:
-      actions: write  # Required to delete old caches
+      contents: read
+      actions: write  # Read run/cache metadata and delete the verified predecessor
 
     steps:
       - name: Login to ghcr.io
@@ -29,57 +40,114 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GHCR_PAT }}
 
-      - name: Clone collector repo
-        run: git clone --depth 1 https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git
-
-      - name: Restore last_ts cache
-        uses: actions/cache/restore@v4
+      - name: Check out workflow helpers
+        uses: actions/checkout@v4
         with:
-          path: /tmp/cache
-          key: crypto-last-ts-${{ github.run_id }}
-          restore-keys: |
-            crypto-last-ts-
+          persist-credentials: false
+
+      - name: Select exact last_ts cache
+        id: select
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RECOVERY_CACHE_KEY: ${{ inputs.recovery_cache_key }}
+          RECONCILED_ATTEMPT_KEY: ${{ inputs.reconciled_attempt_key }}
+        run: python3 -I scripts/crypto_daily_cache.py select
 
       - name: Create directories
         run: |
           mkdir -p /tmp/cache /tmp/output
-          chmod 777 /tmp/cache /tmp/output
+          chmod 1777 /tmp/output
+
+      - name: Restore last_ts cache
+        id: restore
+        if: steps.select.outputs.previous != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cache
+          key: ${{ steps.select.outputs.previous }}
+          fail-on-cache-miss: true
+
+      - name: Isolate manually selected cursor
+        id: isolate_cursor
+        if: inputs.recovery_cache_key != '' && steps.select.outputs.publication != steps.select.outputs.previous && format('{0}-1', steps.select.outputs.previous) != steps.select.outputs.publication
+        run: mv -T -- /tmp/cache /tmp/crypto-selected-cursor
+
+      - name: Restore latest publication checkpoint
+        id: restore_publication
+        if: steps.isolate_cursor.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cache
+          key: ${{ steps.select.outputs.publication }}
+          fail-on-cache-miss: true
+
+      - name: Separate publication checkpoint from selected cursor
+        if: steps.restore_publication.outcome == 'success'
+        run: |
+          mv -T -- /tmp/cache /tmp/crypto-publication
+          mv -T -- /tmp/crypto-selected-cursor /tmp/cache
+
+      - name: Validate restored last_ts cache
+        env:
+          PREVIOUS_KEY: ${{ steps.select.outputs.previous }}
+          CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+          RECONCILED_ATTEMPT_KEY: ${{ inputs.reconciled_attempt_key }}
+          PREVIOUS_PUBLICATION_KEY: ${{ steps.select.outputs.publication }}
+          PUBLICATION_CACHE_HIT: ${{ steps.restore_publication.outputs.cache-hit }}
+          RECOVERY_CACHE_KEY: ${{ inputs.recovery_cache_key }}
+        run: python3 -I scripts/crypto_daily_cache.py restore-check
+
+      - name: Clone collector repo
+        run: git clone --depth 1 https://x-access-token:${{ secrets.K_LINE_COLLECTOR_PAT }}@github.com/sheng9571/k-line-collector.git
 
       - name: Run daily collection
+        id: collect
         run: |
           docker run --rm \
             -e HF_TOKEN_CRYPTO=${{ secrets.HF_TOKEN_CRYPTO }} \
             -e HF_REPO_CRYPTO=${{ secrets.HF_REPO_CRYPTO }} \
             -e LAST_TS_CACHE_PATH=/app/cache/last_ts.json \
             -e LAST_TS_OUTPUT_PATH=/app/output/last_ts.json \
+            -e CRYPTO_DAILY_PUBLICATION_OUTPUT=/app/output/publication.json \
+            -e REMAINING_FILE=/app/output/remaining_symbols.txt \
             -v ${{ github.workspace }}/k-line-collector/common:/app/common:ro \
             -v ${{ github.workspace }}/k-line-collector/crypto:/app/crypto:ro \
             -v /tmp/cache:/app/cache:ro \
             -v /tmp/output:/app/output \
             ghcr.io/${{ github.repository_owner }}/k-line-collector:latest \
-            crypto daily
+            crypto daily --deadline-minutes 315
 
-      - name: Copy output to cache dir for next run
-        run: |
-          if [ -f /tmp/output/last_ts.json ]; then
-            cp /tmp/output/last_ts.json /tmp/cache/last_ts.json
-          fi
-        if: always()
+      - name: Report remaining symbols
+        if: always() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
+        env:
+          COLLECT_OUTCOME: ${{ steps.collect.outcome }}
+        run: python3 -I scripts/crypto_daily_cache.py remaining
+
+      - name: Stage last_ts cache
+        id: stage
+        if: always() && (steps.collect.outcome == 'success' || steps.collect.outcome == 'failure')
+        env:
+          PREVIOUS_KEY: ${{ steps.select.outputs.previous }}
+        run: python3 -I scripts/crypto_daily_cache.py stage
 
       - name: Save last_ts cache
+        id: save
+        if: always() && steps.stage.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: /tmp/cache
-          key: crypto-last-ts-${{ github.run_id }}
-        if: always()
+          key: ${{ steps.select.outputs.current }}
 
-      - name: Delete old caches
-        run: |
-          CURRENT_KEY="crypto-last-ts-${{ github.run_id }}"
-          gh cache list --json key --jq '.[].key' \
-            | grep '^crypto-last-ts-' \
-            | grep -v "^${CURRENT_KEY}$" \
-            | xargs -r -I{} gh cache delete "{}" || true
+      - name: Verify last_ts cache
+        id: verify
+        if: always() && steps.save.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        if: always()
+        run: python3 -I scripts/crypto_daily_cache.py verify
+
+      - name: Delete verified predecessor cache
+        if: always() && steps.verify.outcome == 'success' && steps.select.outputs.previous != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_KEY: ${{ steps.select.outputs.previous }}
+        run: python3 -I scripts/crypto_daily_cache.py cleanup
