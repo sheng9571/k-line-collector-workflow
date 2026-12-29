@@ -19,11 +19,17 @@ The workflows orchestrate Docker containers that contain the actual collection l
 ```
 k-line-collector-workflow/
 ├── .github/
-│   ├── workflows/              # 9 workflow YAML files
+│   ├── workflows/              # 15 workflow YAML files
 │   │   ├── crypto-audit.yml
 │   │   ├── crypto-backfill.yml
 │   │   ├── crypto-daily.yml
 │   │   ├── crypto-repair.yml
+│   │   ├── forex-ctrader-audit.yml
+│   │   ├── forex-ctrader-backfill.yml
+│   │   ├── forex-ctrader-coverage.yml
+│   │   ├── forex-ctrader-daily.yml
+│   │   ├── forex-ctrader-repair.yml
+│   │   ├── forex-ctrader-symbol-update.yml
 │   │   ├── forex-kline-collection.yml
 │   │   ├── forex-poc.yml
 │   │   ├── forex-symbol-update.yml
@@ -37,6 +43,12 @@ k-line-collector-workflow/
 │   ├── crypto/
 │   │   └── audit.json          # Crypto gap audit results
 │   └── forex/
+│       ├── ctrader/            # cTrader coverage, audit, and symbol snapshots
+│       │   ├── coverage_icmarkets.json
+│       │   ├── coverage_pepperstone.json
+│       │   ├── ctrader_audit.json
+│       │   ├── icmarkets.json
+│       │   └── pepperstone.json
 │       └── symbols/            # Broker symbol metadata
 │           ├── pepperstone.json
 │           ├── capitalcom.json
@@ -77,7 +89,7 @@ Binance API → Docker container → Parquet files → HuggingFace upload
 | `forex-kline-collection.yml` | Manual / continuation (cron disabled) | per broker/mode | MT5 K-line collection |
 | `forex-symbol-update.yml` | Manual | none | Update symbol metadata, create PR |
 | `forex-poc.yml` | Manual | none | Interactive MT5 debugging via noVNC |
-| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare broker symbol snapshots, summarize each run, PR on changes |
+| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare broker symbol snapshots (id, name, enabled, symbol_info), summarize each run, PR on any content change, including symbol_info; job timeout 350 min |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → auto-merged PR |
 | `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | per-broker outer + shared cTrader job | Daily incremental |
@@ -256,7 +268,7 @@ workflow_dispatch (crypto-repair):
 }
 ```
 
-### Symbol metadata (forex)
+### Symbol metadata (forex, MT5 sample)
 
 ```json
 {
@@ -275,6 +287,20 @@ workflow_dispatch (crypto-repair):
   ]
 }
 ```
+
+This sample is the MT5 format. The cTrader snapshot is described below.
+
+### cTrader symbol snapshot (schema v1 and v2)
+
+Files: `reports/forex/ctrader/icmarkets.json` and `reports/forex/ctrader/pepperstone.json`, written by `forex-ctrader-symbol-update.yml` through `scripts/compare_ctrader_symbols.py`.
+
+- Top-level key order: `generated_at`, `broker`, `account_id`, `environment`, `schema_version` (v2 only), `symbols`.
+- Record key order: `symbol_id`, `symbol_name`, `enabled`, and `symbol_info` (v2 only).
+- v1: no `schema_version` and no `symbol_info`. v2: `schema_version` is `2`, and every record carries `symbol_info`.
+- v2 `symbol_info` is the `ProtoOASymbol` dict from the collector (camelCase, int64 as strings, unset fields omitted). Its `symbolId` must equal the record's `symbol_id` as a string, or compare raises `ValueError`.
+- `symbol_info` holds the 39 fields of the pinned `ctrader-open-api==0.9.2` descriptor. It contains no `ctidTraderAccountId`; account identity is the top-level `account_id` only.
+- Compare ignores `generated_at`. It writes only on a change in id, name, enabled or symbol_info, or on the v1 to v2 transition (count-only line).
+- Downgrade: a v2 baseline replaced by a v1 fresh export is refused (`ValueError`, exit 1, no write). A v2 row without valid `symbol_info` is refused the same way.
 
 ### tv.json (TradingView symbol check)
 
