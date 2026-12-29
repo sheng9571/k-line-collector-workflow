@@ -7,11 +7,17 @@
 ```
 k-line-collector-workflow/          # Public repo (this repo)
 ├── .github/
-│   ├── workflows/                  # 9 GitHub Actions workflow definitions
+│   ├── workflows/                  # 15 GitHub Actions workflow definitions
 │   │   ├── crypto-audit.yml
 │   │   ├── crypto-backfill.yml
 │   │   ├── crypto-daily.yml
 │   │   ├── crypto-repair.yml
+│   │   ├── forex-ctrader-audit.yml
+│   │   ├── forex-ctrader-backfill.yml
+│   │   ├── forex-ctrader-coverage.yml
+│   │   ├── forex-ctrader-daily.yml
+│   │   ├── forex-ctrader-repair.yml
+│   │   ├── forex-ctrader-symbol-update.yml
 │   │   ├── forex-kline-collection.yml
 │   │   ├── forex-poc.yml
 │   │   ├── forex-symbol-update.yml
@@ -25,6 +31,12 @@ k-line-collector-workflow/          # Public repo (this repo)
 │   ├── crypto/
 │   │   └── audit.json              # Crypto gap audit results
 │   └── forex/
+│       ├── ctrader/                # cTrader coverage, audit, and symbol snapshots
+│       │   ├── coverage_icmarkets.json
+│       │   ├── coverage_pepperstone.json
+│       │   ├── ctrader_audit.json
+│       │   ├── icmarkets.json
+│       │   └── pepperstone.json
 │       └── symbols/                # Broker symbol metadata
 │           ├── pepperstone.json
 │           ├── capitalcom.json
@@ -311,7 +323,7 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 
 | Workflow | Trigger | Concurrency | Purpose |
 |----------|---------|-------------|---------|
-| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare both broker symbol lists → Actions Summary; PR on changes |
+| `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 / Manual | `forex-ctrader-symbol-update`, no-cancel | Compare both broker symbol lists (id, name, enabled, symbol_info) → Actions Summary; PR on any content change, including symbol_info; job timeout 350 min |
 | `forex-ctrader-coverage.yml` | Manual | single group `forex-ctrader-coverage`, no-cancel | Find earliest data per symbol/TF → PR |
 | `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF + self-trigger |
 | `forex-ctrader-daily.yml` | Cron Mon-Fri 21:00 UTC + Manual | per-broker outer + shared cTrader job | Daily incremental |
@@ -321,6 +333,8 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 The legacy fresh runner could skip without local Parquet. The opt-in candidate uses a verified HF baseline and encrypted generations. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 
 **Symbol monitoring:** The scheduled run checks Pepperstone and IC Markets daily at 01:17 UTC (09:17 UTC+8). Manual dispatch can select either broker or `all`. The Actions Summary compares `symbol_id` values for each broker against the last published snapshot, using older snapshots with the same account and environment to distinguish first-seen IDs from returns. It lists first-seen enabled/disabled, disabled, re-enabled, missing, reappeared, and renamed symbols, including zero counts on no-change runs. This is sampled observation, not an event feed or a record of the exact change time. A missing ID is not proof of disablement. Only successful, validated exports with changes update the snapshots via the existing PR flow; a pending snapshot PR blocks a subsequent run on that branch. This workflow does not dispatch coverage, backfill, or repair.
+
+Metadata and timeout (schema v2): the compare uses canonical content excluding `generated_at`. A change in `symbol_id`, name, enabled or `symbol_info` opens a PR; `symbol_info` changes are reported in the "Symbol info changed" category. Identical content writes nothing. The v1 to v2 transition writes one count-only summary line. A v2 baseline replaced by a v1 fresh export is refused (`ValueError`, exit 1, no write). The job `timeout-minutes` is 350 (`forex-ctrader-symbol-update.yml`); this is a workflow-file job setting, not a GitHub limit. Worst-case export bounds: icmarkets 2010.7 s, pepperstone 4335.7 s, `BROKER=all` 6346.4 s (bound and cap in `forex/ctrader/AGENTS.md` §10.1 of the collector repo). `BROKER=all` runs both brokers in one export step: one broker's failure fails the step, compare is skipped for both, and no PR is opened. Deployment order: merge this workflow-repo change before the collector change (collector `forex/ctrader/AGENTS.md` §10.1).
 
 **Key differences from MT5 workflows:**
 - Uses shared `k-line-collector:latest` image (no Wine, no dedicated image)

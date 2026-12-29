@@ -22,7 +22,7 @@ concurrency:
 jobs:
   update-symbols:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 350
     env:
       BROKER: ${{ inputs.broker || 'all' }}
     permissions:

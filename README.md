@@ -43,7 +43,7 @@ k-line-collector/              ← Private (source code)
 | [forex-ctrader-audit](/.github/workflows/forex-ctrader-audit.yml) | Sunday UTC 08:00 / Manual | Detects gaps and asynchronously dispatches repair |
 | [forex-ctrader-repair](/.github/workflows/forex-ctrader-repair.yml) | Manual / reusable call | Fills gaps found by audit |
 | [forex-ctrader-coverage](/.github/workflows/forex-ctrader-coverage.yml) | Manual (self-continues) | Discovers earliest available bars |
-| [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Daily UTC 01:17 / Manual | Checks IC Markets and Pepperstone for symbol changes; lists changes in the Actions Summary |
+| [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Daily UTC 01:17 / Manual | Checks IC Markets and Pepperstone for symbol changes; lists changes in the Actions Summary; opens a PR when id/name/enabled or symbol_info changes |
 
 ### TradingView
 
@@ -133,6 +133,12 @@ reports/
 ├── crypto/
 │   └── audit.json          # Crypto gap audit data
 └── forex/
+    ├── ctrader/
+    │   ├── coverage_icmarkets.json
+    │   ├── coverage_pepperstone.json
+    │   ├── ctrader_audit.json
+    │   ├── icmarkets.json
+    │   └── pepperstone.json
     └── symbols/
         ├── pepperstone.json   # Pepperstone symbol metadata
         ├── capitalcom.json    # Capital.com symbol metadata

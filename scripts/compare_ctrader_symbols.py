@@ -20,6 +20,7 @@ CATEGORIES = (
     "Missing from broker response",
     "Reappeared in broker response",
     "Renamed (same symbol ID)",
+    "Symbol info changed",
 )
 
 
@@ -36,6 +37,9 @@ def parse_snapshot(text, broker):
         or not data["symbols"]
     ):
         raise ValueError("invalid metadata or empty symbol list")
+    schema = data.get("schema_version", 1)
+    if type(schema) is not int or schema not in (1, 2):
+        raise ValueError("unsupported schema version")
     try:
         datetime.strptime(data["generated_at"], "%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
@@ -53,8 +57,17 @@ def parse_snapshot(text, broker):
             or type(row.get("enabled")) is not bool
         ):
             raise ValueError("invalid symbol row or duplicate symbol ID")
-        symbols[row["symbol_id"]] = (row["symbol_name"], row["enabled"])
-    return (data["account_id"], data["environment"]), data["generated_at"], symbols
+        info = None
+        if schema == 2:
+            info = row.get("symbol_info")
+            if not isinstance(info, dict) or info.get("symbolId") != str(row["symbol_id"]):
+                raise ValueError("invalid symbol info")
+        symbols[row["symbol_id"]] = (row["symbol_name"], row["enabled"], info)
+    return (data["account_id"], data["environment"]), data["generated_at"], symbols, schema
+
+
+def canonical(info):
+    return json.dumps(info, sort_keys=True, separators=(",", ":"))
 
 
 def git(*args):
@@ -67,7 +80,7 @@ def previously_seen(path, broker, identity, candidates):
         return set()
     seen = set()
     for rev in git("log", "--first-parent", "--diff-filter=AM", "--format=%H", "--", str(path)).splitlines():
-        old_identity, _, old_symbols = parse_snapshot(git("show", f"{rev}:{path}"), broker)
+        old_identity, _, old_symbols, _ = parse_snapshot(git("show", f"{rev}:{path}"), broker)
         if old_identity == identity:
             seen.update(candidates & old_symbols.keys())
             if seen == candidates:
@@ -81,8 +94,8 @@ def label(symbol_id, name):
 
 def compare(previous, current, seen):
     groups = tuple([] for _ in CATEGORIES)
-    new_enabled, new_disabled, disabled, reenabled, missing, returned, renamed = groups
-    for symbol_id, (name, enabled) in current.items():
+    new_enabled, new_disabled, disabled, reenabled, missing, returned, renamed, metadata = groups
+    for symbol_id, (name, enabled, info) in current.items():
         entry = label(symbol_id, name)
         if symbol_id not in previous:
             if symbol_id in seen:
@@ -91,11 +104,13 @@ def compare(previous, current, seen):
             else:
                 (new_enabled if enabled else new_disabled).append(entry)
             continue
-        old_name, old_enabled = previous[symbol_id]
+        old_name, old_enabled, old_info = previous[symbol_id]
         if enabled != old_enabled:
             (reenabled if enabled else disabled).append(entry)
         if name != old_name:
             renamed.append(f"{label(symbol_id, old_name)} → {entry}")
+        if info is not None and old_info is not None and canonical(info) != canonical(old_info):
+            metadata.append(entry)
     for symbol_id in previous.keys() - current.keys():
         missing.append(label(symbol_id, previous[symbol_id][0]))
     return groups
@@ -104,21 +119,27 @@ def compare(previous, current, seen):
 def inspect_broker(input_dir, broker):
     path = REPORT_DIR / f"{broker}.json"
     text = (input_dir / path.name).read_text(encoding="utf-8")
-    identity, checked, current = parse_snapshot(text, broker)
+    identity, checked, current, schema = parse_snapshot(text, broker)
     previous = {}
     baseline = "none (initial snapshot)"
+    transition = False
     if path.exists():
-        old_identity, baseline, previous = parse_snapshot(path.read_text(encoding="utf-8"), broker)
+        old_identity, baseline, previous, old_schema = parse_snapshot(path.read_text(encoding="utf-8"), broker)
         if identity != old_identity:
             raise ValueError("export identity does not match the published baseline")
+        if old_schema == 2 and schema == 1:
+            raise ValueError("schema downgrade refused")
+        transition = old_schema == 1 and schema == 2
     seen = previously_seen(path, broker, identity, current.keys() - previous.keys())
     groups = compare(previous, current, seen)
-    changes = any(groups)
+    changes = any(groups) or transition
     lines = [
         f"### {broker}", "",
         f"Checked: {checked} · Baseline: {baseline} · Symbols: {len(current)}",
         "", "Changes detected." if changes else "Check succeeded — no changes.", "",
     ]
+    if transition:
+        lines.extend([f"Schema v1 → v2: symbol metadata added for {len(current)} symbols.", ""])
     for category, entries in zip(CATEGORIES, groups):
         lines.append(f"**{category}: {len(entries)}**")
         lines.extend(f"- {entry}" for entry in sorted(entries, key=str.casefold))
