@@ -63,9 +63,11 @@ jobs:
               -e HF_TOKEN_FOREX -e HF_REPO_FOREX -e SKIP_HF_UPLOAD=1 \
               -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
               -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+              -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/reports/forex/ctrader:ro" \
               -v "$root/$broker:/app/data/forex-ctrader/audit" \
               "$IMAGE" forex-ctrader audit --broker "$broker" \
-                --audit-output-dir /app/data/forex-ctrader/audit
+                --audit-output-dir /app/data/forex-ctrader/audit \
+                --schedule-json /app/reports/forex/ctrader/"$broker".json
             python3 - "$root/$broker/ctrader_audit.json" "$broker" <<'PYCODE'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as f:

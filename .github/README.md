@@ -13,10 +13,10 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 | Forex Collection | `forex-kline-collection.yml` | Manual / continuation (cron disabled) | Daily/backfill forex via MT5 |
 | Forex Symbol Update | `forex-symbol-update.yml` | Manual | Updates broker symbol metadata |
 | Forex PoC | `forex-poc.yml` | Manual | Interactive MT5 debugging via noVNC |
-| Forex cTrader Daily | `forex-ctrader-daily.yml` | Mon-Fri UTC 21:00 + Manual | cTrader daily collection |
+| Forex cTrader Daily | `forex-ctrader-daily.yml` | Manual; cron commented out until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon–Fri) | cTrader daily window reconcile |
 | Forex cTrader Backfill | `forex-ctrader-backfill.yml` | Manual (self-continues) | cTrader historical backfill to HuggingFace; optional `skip_hf_upload` preview |
 | cTrader Audit | `forex-ctrader-audit.yml` | Sunday UTC 08:00 + Manual | Detects gaps and asynchronously dispatches repair |
-| cTrader Repair | `forex-ctrader-repair.yml` | Manual / reusable call | Repairs gaps |
+| cTrader Repair | `forex-ctrader-repair.yml` | Manual (audit dispatches it) | Repairs gaps as a deadline-based chain |
 | cTrader Coverage | `forex-ctrader-coverage.yml` | Manual (self-continues) | Discovers earliest bars |
 | cTrader Symbol Update | `forex-ctrader-symbol-update.yml` | Daily UTC 01:17 + Manual | Checks both brokers for symbol changes, summarizes each check, and opens a PR when a symbol's id, name, enabled flag or symbol_info changes |
 | TV FX Collection | `tv-fx-kline-collection.yml` | Manual | TradingView forex collection |
@@ -26,7 +26,7 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 
 ```
 Monday-Friday:
-  21:00  cTrader Daily (Tue-Sat 05:00 UTC+8); MT5 cron is disabled
+  21:00  cTrader Daily icmarkets (Mon–Fri, when enabled); pepperstone is 23:30 UTC; both cron entries are commented out until L4. MT5 cron is disabled
 
 Daily:
   01:17  cTrader Symbol Update (09:17 UTC+8)
@@ -69,7 +69,7 @@ Report SHAs pin report bytes, not HF state. These are candidate behaviors backed
 | `hf-write-kline-crypto` | Workflow-level crypto backfill; job-level crypto daily `collect` and crypto repair `repair` |
 | `crypto-daily`, `crypto-repair`, `crypto-audit` | Outer workflow groups for their respective workflows |
 | `hf-write-kline-forex-ctrader` | Job-level cTrader backfill `backfill`, daily `daily`, and repair `repair`, including backfill previews |
-| `forex-ctrader-backfill-{broker}`, `forex-ctrader-daily-{broker or all}` | Outer workflow groups for their respective cTrader workflows |
+| `forex-ctrader-backfill-{broker}`, `forex-ctrader-daily-{broker}`, `forex-ctrader-repair-{broker}` | Outer workflow groups for their respective cTrader workflows |
 
 All groups above use `cancel-in-progress: false` and `queue: max`. Crypto audit retains its outer group only; its reusable repair caller does not hold the shared group, but the called repair job does. cTrader audit asynchronously dispatches repair and does not join the shared group; coverage, symbol export, MT5, MT5 PoC, and TV do not join it. Crypto backfill's ten batch jobs remain parallel inside one grouped workflow. Outer and shared groups are intentionally distinct, preventing a parent from waiting on its own shared-group child.
 
@@ -89,10 +89,10 @@ Workflows use GitHub Actions cache for state persistence:
 | `forex-backfill-state-manually` | Manual single-symbol forex state |
 | `tv-fx-{mode}-state-{run_id}` | TradingView collection state |
 | `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` | cTrader backfill chain state; previews do not restore or save |
-| `ctrader-daily-v1-{scope}-{run_id}-{run_attempt}-{phase}` | cTrader Daily encrypted generation; exact restore only |
+| (none) | cTrader Daily keeps no cache; it resumes from its dispatched cursor. Repair state is artifact `ctrader-repair-state-{broker}-{run_attempt}` |
 | `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` | cTrader coverage chain state |
 
-Cache cleanup varies by workflow; cTrader chain cleanup is scoped and conditional on confirmation of its saved key. Resume an interrupted backfill using a new dispatch, original `continuation_run_id`, `force_restart=false`, and `skip_hf_upload=false`, not GitHub Re-run. The previous cTrader Daily used only local Parquet for its cursor; a fresh runner could skip even after a successful HF Backfill. The new opt-in Daily path uses an explicitly verified Backfill baseline and encrypted exact-attempt state, not a remote tail or a new Backfill. See [Daily recovery and publishing](AGENTS.md#daily-recovery-and-publishing); queueing is not proof of an HF write.
+Cache cleanup varies by workflow; cTrader chain cleanup is scoped and conditional on confirmation of its saved key. Resume an interrupted backfill using a new dispatch, original `continuation_run_id`, `force_restart=false`, and `skip_hf_upload=false`, not GitHub Re-run. The previous cTrader Daily used only local Parquet for its cursor; a fresh runner could skip even after a successful HF Backfill. The cTrader Daily chain has no baseline and no encrypted state; it re-reads HF presence each run (see collector `forex/ctrader/AGENTS.md`, "Daily bootstrap and recovery"). See [Daily recovery and publishing](AGENTS.md#daily-recovery-and-publishing); queueing is not proof of an HF write.
 
 ## Secrets Required
 
