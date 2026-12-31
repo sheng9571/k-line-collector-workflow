@@ -328,7 +328,7 @@ The six cTrader workflows use the shared `k-line-collector:latest` image with mo
 | `forex-ctrader-backfill.yml` | Manual (+ self-dispatched continuation) | per-broker outer + shared cTrader job | Historical backfill → HF + self-trigger |
 | `forex-ctrader-daily.yml` | Manual; cron commented out until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon–Fri) | per-broker outer + shared cTrader job | Daily window reconcile; `--schedule-json` always passed; final gate fails on any non-success collector outcome |
 | `forex-ctrader-audit.yml` | Cron Sun 08:00 UTC + Manual | none | Gap detection → asynchronously dispatches repair; mounts `reports/forex/ctrader` read-only and passes `--schedule-json` (plan-v19 12.5) |
-| `forex-ctrader-repair.yml` | Manual only (`workflow_dispatch`, no `workflow_call`); the audit dispatches it | shared cTrader job, outer `forex-ctrader-repair-{broker}` (queue max, no cancel) | Gap filling as a deadline-based chain; `report_sha` required on every link; `--symbols`/`--timeframes` not accepted |
+| `forex-ctrader-repair.yml` | Manual only (`workflow_dispatch`, no `workflow_call`); the audit dispatches it | shared cTrader job, outer `forex-ctrader-repair-{broker}` (queue max, no cancel) | Gap filling as a deadline-based chain; `report_sha` required on every link; `--symbols`/`--timeframes` not accepted; fails when no readable chain state is left |
 
 The Daily chain re-reads HF presence each run and uses no baseline or encrypted generation. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 
