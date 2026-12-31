@@ -230,6 +230,11 @@ jobs:
         if: always()
         run: docker rm -f ctrader-repair >/dev/null 2>&1 || true
 
+      # The container writes the state files as its own user with mode 0600.
+      - name: Fix output permissions
+        if: always()
+        run: sudo chmod -R a+rX /tmp/repair-state-out || true
+
       - name: Decide chain outcome
         id: decide
         if: always() && steps.mode.outcome == 'success'
@@ -351,6 +356,10 @@ jobs:
           set -euo pipefail
           if [ "$MODE" = resume ] && [ "$PROCESS_OUTCOME" != success ]; then
             echo "Repair link failed (chain_status=${CHAIN_STATUS:-missing}); state artifact retained where uploaded" >&2
+            exit 1
+          fi
+          if [ "$MODE" = resume ] && [ "${CHAIN_STATUS:-missing}" = missing ]; then
+            echo 'Repair link succeeded but chain_state.json is missing or unreadable; no state was kept and no next link was dispatched' >&2
             exit 1
           fi
           if [ "$DISPATCH_NEEDED" = true ] && [ "$DISPATCH_OUTCOME" != success ]; then
