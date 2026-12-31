@@ -311,3 +311,24 @@ class RepairFinalPrGateTest(unittest.TestCase):
         with _tempfile.TemporaryDirectory() as root:
             out = self._decide('commit_only', ended, _Path(root) / 'commit')
             self.assertEqual((out['final'], out['has_state']), ('true', 'false'))
+
+    def test_repair_state_is_readable_and_a_missing_state_fails_the_job(self):
+        doc, _ = _load_wf('forex-ctrader-repair.yml')
+        steps = doc['jobs']['repair']['steps']
+        names = [s.get('name') for s in steps]
+        fix = _step(steps, 'Fix output permissions')
+        self.assertEqual(fix['if'], 'always()')
+        self.assertIn('chmod -R a+rX /tmp/repair-state-out', fix['run'])
+        self.assertLess(names.index('Stop collector container'), names.index('Fix output permissions'))
+        self.assertLess(names.index('Fix output permissions'), names.index('Decide chain outcome'))
+        gate = _step(steps, 'Final gate')['run']
+        base = {'PATH': '/usr/bin:/bin', 'PROCESS_OUTCOME': 'success', 'DISPATCH_NEEDED': 'false',
+                'DISPATCH_OUTCOME': 'skipped'}
+        for mode, status, process, expected in (
+                ('resume', 'missing', 'success', 1), ('resume', '', 'success', 1),
+                ('resume', 'ended_clean', 'success', 0), ('resume', 'fatal', 'failure', 1),
+                ('commit_only', 'ended_clean', 'skipped', 0)):
+            with self.subTest(mode=mode, status=status):
+                env = dict(base, MODE=mode, CHAIN_STATUS=status, PROCESS_OUTCOME=process)
+                done = _subprocess.run(['bash', '-c', gate], env=env, capture_output=True, text=True)
+                self.assertEqual(done.returncode, expected, done.stderr)
