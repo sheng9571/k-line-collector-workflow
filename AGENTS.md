@@ -110,6 +110,8 @@ MT5 Terminal (Wine) → Python script → Parquet files → HuggingFace upload
 - `forex-backfill-state-{broker}` — Backfill mode state
 - `forex-backfill-state-manually` — Manual single-symbol state
 
+**cTrader inputs:** meaning and values of every input are in [.github/README.md](.github/README.md#ctrader-workflow-inputs). Update that section when an input changes; a test compares it with the YAML.
+
 **cTrader state management:**
 - `forex-ctrader-backfill-state-{broker}-{chain_id}-{run_id}` — Backfill chain state (`chain_id` = first run ID; restored only on continuation, never in `skip_hf_upload` previews)
 - cTrader Daily and audit: no cache (the cursor is a dispatch input). Repair: artifact `ctrader-repair-state-{broker}-{run_attempt}` (7 days), not a cache key.

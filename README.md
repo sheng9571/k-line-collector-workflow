@@ -46,6 +46,8 @@ k-line-collector/              ← Private (source code)
 | [forex-ctrader-coverage](/.github/workflows/forex-ctrader-coverage.yml) | Manual (self-continues) | Discovers earliest available bars |
 | [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Daily UTC 01:17 / Manual | Checks IC Markets and Pepperstone for symbol changes; lists changes in the Actions Summary; opens a PR when id/name/enabled or symbol_info changes |
 
+The inputs of every cTrader workflow (meaning and values) are in [.github/README.md](/.github/README.md#ctrader-workflow-inputs).
+
 ### TradingView
 
 | Workflow | Schedule | Description |

@@ -88,6 +88,14 @@ k-line-collector/                   # Private repo (source code)
 
 **Concurrency:** outer `crypto-daily` and shared `hf-write-kline-crypto` on `collect`; both queue without cancellation.
 
+**Inputs** (recovery only; leave all three empty for a normal manual run):
+
+| Input | Description | Default |
+|-------|-------------|---------|
+| `recovery_cache_key` | Start from this cache instead of the one of the previous attempt. Exact key `crypto-last-ts-{run_id}-{run_attempt}` of an earlier attempt whose cache was verified | empty |
+| `reconciled_attempt_key` | Confirms that the unknown Hugging Face writes of the last attempt were reviewed. Exact key of that attempt | empty |
+| `legacy_cooldown_until` | Only when the previous run used the old cache format: reviewed end of the cooldown in Unix seconds, `0` if none | empty |
+
 **Flow:** Select an exact prior cache, run the collector with a read-only input cache and separate output mount, then copy, save and verify the current attempt before deleting its predecessor. The runner reports remaining symbols even when publication fails. `LAST_TS_CACHE_PATH` and `LAST_TS_OUTPUT_PATH` retain their JSON schema. Permissions are `contents: read` and `actions: write`. See [Daily recovery and publishing](#daily-recovery-and-publishing).
 
 ### crypto-backfill.yml
@@ -353,6 +361,8 @@ Metadata and timeout (schema v2): the compare uses canonical content excluding `
 - cTrader Daily and audit: no cache (the cursor is a dispatch input). Repair: artifact `ctrader-repair-state-{broker}-{run_attempt}` (7 days), not a cache key.
 - `forex-ctrader-coverage-state-{broker}-{chain_id}-{run_id}` (`chain_id` = `continuation_run_id` or the first run's `run_id`; restored only on continuation without `force_restart`, fallback prefix `forex-ctrader-coverage-state-{broker}-{chain_id}-`)
   Coverage saves the state cache only when a non-empty `coverage_state*.json` exists (step "Check state exists"), and deletes old state caches only after that and only when `gh cache list` confirms this run's exact key. A run that fails before Restore, or whose save fails, keeps the chain's previous cache. Resume an interrupted chain with a new dispatch using `continuation_run_id`, not GitHub "Re-run" (same `run_id`, so the save key already exists and that attempt's progress is not saved).
+
+**Inputs of every cTrader workflow (meaning and values):** [.github/README.md](README.md#ctrader-workflow-inputs).
 
 **Coverage inputs:** `broker` (choice `all`/`icmarkets`/`pepperstone`), `symbols`, `timeframes`, `force_restart`, `continuation_run_id`, `probe_only`, `deadline_minutes`. `deadline_minutes` is a permanent input: default 315, integer 1–315 (checked in Validate inputs), passed via env to `--deadline-minutes`, and forwarded on continuation.
 
