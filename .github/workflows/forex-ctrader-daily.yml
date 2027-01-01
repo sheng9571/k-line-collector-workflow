@@ -1,14 +1,11 @@
 name: Forex cTrader Daily
 
 on:
-  # Scheduled runs are disabled until the L4 cutover (collector plan-v17, D8).
-  # The live cron is removed only after a pause or drain, and re-enabling it needs
-  # separate authorization. Mapping for when it is re-enabled:
-  #   0 21 * * 1-5   -> icmarkets
-  #   30 23 * * 1-5  -> pepperstone
-  # schedule:
-  #   - cron: '0 21 * * 1-5'
-  #   - cron: '30 23 * * 1-5'
+  # Both run after the daily close: 17:00 New York is 22:00 UTC in winter and 21:00 UTC in summer.
+  # The broker is chosen by the exact cron text, below in "concurrency" and in "Validate inputs".
+  schedule:
+    - cron: '30 22 * * 1-5'  # icmarkets, 06:30 UTC+8 Tuesday to Saturday
+    - cron: '30 23 * * 1-5'  # pepperstone, 07:30 UTC+8 Tuesday to Saturday
   workflow_dispatch:
     inputs:
       broker:
@@ -28,7 +25,7 @@ on:
         default: ''
 
 concurrency:
-  group: forex-ctrader-daily-${{ inputs.broker || (github.event.schedule == '0 21 * * 1-5' && 'icmarkets') || (github.event.schedule == '30 23 * * 1-5' && 'pepperstone') || 'unknown' }}
+  group: forex-ctrader-daily-${{ inputs.broker || (github.event.schedule == '30 22 * * 1-5' && 'icmarkets') || (github.event.schedule == '30 23 * * 1-5' && 'pepperstone') || 'unknown' }}
   cancel-in-progress: false
   queue: max
 
@@ -57,7 +54,7 @@ jobs:
           broker="$INPUT_BROKER"
           if [ -z "$broker" ]; then
             case "$SCHEDULE" in
-              '0 21 * * 1-5') broker=icmarkets ;;
+              '30 22 * * 1-5') broker=icmarkets ;;
               '30 23 * * 1-5') broker=pepperstone ;;
               *) echo 'Unknown schedule entry' >&2; exit 1 ;;
             esac

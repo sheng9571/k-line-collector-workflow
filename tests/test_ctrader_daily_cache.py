@@ -161,12 +161,21 @@ class DailyWorkflowGateTest(unittest.TestCase):
         doc, text = _load_wf('forex-ctrader-daily.yml')
         triggers = doc[True]  # PyYAML parses the 'on' key as True
         self.assertIn('workflow_dispatch', triggers)
-        self.assertNotIn('schedule', triggers)  # cron stays commented out until L4 (D8)
-        # The cron mapping is kept as comments until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon-Fri).
-        self.assertIn("#   0 21 * * 1-5   -> icmarkets", text)
-        self.assertIn("#   30 23 * * 1-5  -> pepperstone", text)
-        self.assertIn("#   - cron: '0 21 * * 1-5'", text)
-        self.assertIn("#   - cron: '30 23 * * 1-5'", text)
+        # Every cron entry maps to one broker, in the concurrency group and in the routing step.
+        crons = {'30 22 * * 1-5': 'icmarkets', '30 23 * * 1-5': 'pepperstone'}
+        self.assertEqual([entry['cron'] for entry in triggers['schedule']], list(crons))
+        route = _step(doc['jobs']['daily']['steps'], 'Validate inputs')['run']
+        with _tempfile.TemporaryDirectory() as root:
+            for cron, broker in crons.items():
+                with self.subTest(cron=cron):
+                    self.assertIn(f"(github.event.schedule == '{cron}' && '{broker}')", doc['concurrency']['group'])
+                    out = _Path(root) / broker
+                    env = dict(INPUT_BROKER='', SCHEDULE=cron, SYMBOLS='', RESUME_AFTER='', GITHUB_OUTPUT=str(out))
+                    self.assertEqual(_run_block_rc(route, env), 0)
+                    self.assertEqual(out.read_text(encoding='utf-8'), f'broker={broker}\nsymbols=\nresume_after=\n')
+            env = dict(INPUT_BROKER='', SCHEDULE='0 21 * * 1-5', SYMBOLS='', RESUME_AFTER='',
+                       GITHUB_OUTPUT=str(_Path(root) / 'unknown'))
+            self.assertNotEqual(_run_block_rc(route, env), 0)
         self.assertTrue(doc['concurrency']['group'].startswith('forex-ctrader-daily-'))
         self.assertIs(doc['concurrency']['cancel-in-progress'], False)
         self.assertEqual(doc['concurrency']['queue'], 'max')
