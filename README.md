@@ -40,8 +40,9 @@ k-line-collector/              ← Private (source code)
 | [forex-poc](/.github/workflows/forex-poc.yml) | Manual | Interactive MT5 debugging via noVNC |
 | [forex-ctrader-daily](/.github/workflows/forex-ctrader-daily.yml) | Manual; cron commented out until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon–Fri) | cTrader daily window reconcile |
 | [forex-ctrader-backfill](/.github/workflows/forex-ctrader-backfill.yml) | Manual (self-continues) | cTrader historical backfill to HuggingFace; chained runs, optional `skip_hf_upload` preview |
-| [forex-ctrader-audit](/.github/workflows/forex-ctrader-audit.yml) | Sunday UTC 08:00 / Manual | Detects gaps and asynchronously dispatches repair |
-| [forex-ctrader-repair](/.github/workflows/forex-ctrader-repair.yml) | Manual dispatch (the audit dispatches it) | Fills gaps found by audit as a deadline-based chain |
+| [forex-ctrader-audit](/.github/workflows/forex-ctrader-audit.yml) | Sunday UTC 08:00 / Manual (self-continues) | Detects gaps, one report per symbol; dispatches repair when there are gaps to repair |
+| [forex-ctrader-repair](/.github/workflows/forex-ctrader-repair.yml) | Manual dispatch (the audit dispatches it; self-continues) | Fills gaps found by audit; remembers ranges that have no bars |
+| [forex-ctrader-publish](/.github/workflows/forex-ctrader-publish.yml) | Called by other cTrader workflows | Opens and merges their pull requests, one at a time |
 | [forex-ctrader-coverage](/.github/workflows/forex-ctrader-coverage.yml) | Manual (self-continues) | Discovers earliest available bars |
 | [forex-ctrader-symbol-update](/.github/workflows/forex-ctrader-symbol-update.yml) | Daily UTC 01:17 / Manual | Checks IC Markets and Pepperstone for symbol changes; lists changes in the Actions Summary; opens a PR when id/name/enabled or symbol_info changes |
 
@@ -58,7 +59,7 @@ Both audits fail nonzero on incomplete listing/read, invalid timestamps, deadlin
 
 Crypto calls reusable repair only after successful audit, report push and verification that committed bytes match fresh output. Automatic audit and reusable repair require a valid, nonempty `HF_REPO_CRYPTO` dataset secret; the audit explicitly forwards it to repair, and both validate it before checkout. A missing or invalid automatic destination fails rather than falling back to the checked-in dataset. The called workflow also requires the full report commit SHA before checkout and cannot fall back. Manual `workflow_dispatch` retains its existing destination behavior and may omit the SHA and use its checked-out report, without current-run freshness assurance. This describes the candidate workflow, not a live GitHub verification.
 
-Scheduled or default `all` cTrader audit runs `icmarkets` and `pepperstone` separately and sequentially in fresh directories; an explicit broker selects only that broker. All selected audits and broker identities must succeed before any report is copied or committed. Reports are pushed to `reports/forex/ctrader/ctrader_audit_{broker}.json` and committed bytes checked against fresh outputs before dispatch. Each automatic repair receives one matching broker, `report_source=audit`, and the full report commit SHA; it checks out that immutable commit and validates the report's broker before repair. Automatic repair never uses `broker=all`. `report_source` defaults to `audit`: omitted or `audit` requires a valid full SHA before checkout, and unknown values fail. `report_source=manual` also needs a full `report_sha`; this marker is routing intent, not authentication. A repair link that leaves no readable chain state fails the job instead of ending green. A failure before dispatch sends none. Dispatches themselves are not atomic: if a later dispatch fails, inspect already-dispatched brokers and do not blindly retry them.
+Every cTrader audit run covers one broker; the schedule and `all` start one run per broker that has a symbol export. The run audits the symbols on HF in name order, writes one report per symbol (`reports/forex/ctrader/audit/{broker}/{SYMBOL}.json`), publishes them, and dispatches itself with `resume_after` while symbols are left. A symbol that cannot be audited makes the job red but does not stop the others. The last run dispatches repair with the commit SHA of the published reports when a symbol has gaps to repair; ranges confirmed as no bars (`reports/forex/ctrader/no_bars/{broker}/{SYMBOL}.json`) do not count. `retry_no_bars` (`all`, or symbols such as `EURUSD,GBPUSD`; forwarded to repair) queries those ranges again. Repair checks out the audit reports at that SHA on every link, and the repair reports, the no-bar records and the collector at their current tip. After every link it publishes the finished symbols, and a failed publication is repeated by the next link. Recovery: audit with `resume_after` = `next_cursor` of the job summary; repair with the same `report_sha` plus `state_run_id` and `state_attempt` of the stopped run. Do not use GitHub Re-run.
 
 Report SHAs pin report bytes, not HF state. These are candidate behaviors backed by offline fixtures, not evidence of deployed or live behavior. Separate authorization is required for dispatch and writes; follow the pause/drain and rollback steps below.
 
@@ -68,10 +69,11 @@ Report SHAs pin report bytes, not HF state. These are candidate behaviors backed
 |-------|-----------------------|
 | `hf-write-kline-crypto` | Workflow-level crypto backfill; job-level crypto daily `collect` and crypto repair `repair` |
 | `crypto-daily`, `crypto-repair`, `crypto-audit` | Outer workflow groups for their respective workflows |
-| `hf-write-kline-forex-ctrader` | Job-level cTrader backfill `backfill`, daily `daily`, and repair `repair`, including backfill previews |
-| `forex-ctrader-backfill-{broker}`, `forex-ctrader-daily-{broker}`, `forex-ctrader-repair-{broker}` | Outer workflow groups for their respective cTrader workflows |
+| `hf-write-kline-forex-ctrader` (group 1, Hugging Face) | Job-level cTrader backfill `backfill` (also previews), daily `daily`, audit `audit` (read only, for the shared rate limit) and repair `repair` |
+| `repo-write-forex-ctrader` (group 2, pull request and merge) | The job of `forex-ctrader-publish.yml`, called by cTrader audit, repair, coverage and symbol update. It starts from the branch tip and ends after the merge |
+| `forex-ctrader-backfill-{broker}`, `forex-ctrader-daily-{broker}`, `forex-ctrader-audit-{broker}`, `forex-ctrader-repair-{broker}` | Outer workflow groups for their respective cTrader workflows |
 
-All groups above use `cancel-in-progress: false` and `queue: max`. Crypto audit retains its outer group only; its reusable repair caller does not hold the shared group, but the called repair job does. cTrader audit asynchronously dispatches repair and does not join the shared group; coverage, symbol export, MT5, MT5 PoC, and TV do not join it. Crypto backfill's ten batch jobs remain parallel inside one grouped workflow. Outer and shared groups are intentionally distinct, preventing a parent from waiting on its own shared-group child.
+All groups above use `cancel-in-progress: false` and `queue: max`. Crypto audit retains its outer group only; its reusable repair caller does not hold the shared group, but the called repair job does. The cTrader audit joins group 1 and dispatches repair as a separate run, so it never waits for it. cTrader coverage and symbol export call only cTrader and join group 2 for their pull request. A waiting job runs after the current job ends, so cTrader Daily can wait up to about 5 hours behind a repair link. Crypto, MT5, MT5 PoC and TV are in neither cTrader group. Crypto backfill's ten batch jobs remain parallel inside one grouped workflow. Outer and shared groups are intentionally distinct, preventing a parent from waiting on its own shared-group child.
 
 `queue: max` permits at most 100 pending entries per group; overflow cancels arrivals. Ordering is based on when entries begin waiting, not dispatch time; there is no eight-hour, eventual-execution, or cross-repository guarantee. Monitor overflow and stalled chains. For a cTrader backfill continuation, retain the original chain ID and dispatch a new run with `continuation_run_id` set to it, `force_restart=false`, and `skip_hf_upload=false`, not GitHub “Re-run”; do not start duplicate active chains. For crypto, use the reported remaining symbols. Queueing limits contention; it is not an atomic HF write guard and does not protect against local or legacy writers.
 
@@ -136,7 +138,9 @@ reports/
     ├── ctrader/
     │   ├── coverage_icmarkets.json
     │   ├── coverage_pepperstone.json
-    │   ├── ctrader_audit.json
+    │   ├── audit/{broker}/{SYMBOL}.json      # gaps per symbol
+    │   ├── repair/{broker}/{SYMBOL}.json     # last repair per symbol
+    │   ├── no_bars/{broker}/{SYMBOL}.json    # ranges confirmed as no bars
     │   ├── icmarkets.json
     │   └── pepperstone.json
     └── symbols/
