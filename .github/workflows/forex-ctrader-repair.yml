@@ -4,18 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker (required)'
+        description: 'Broker ID'
         required: true
-        type: choice
-        options:
-          - icmarkets
-          - pepperstone
-      report_source:
-        description: 'audit (default, used by the audit dispatch) or manual (manual dispatch only; still needs report_sha)'
-        required: false
-        default: 'audit'
+        default: ''
       report_sha:
-        description: 'Full commit SHA of the repair input (required on every link)'
+        description: 'Full commit SHA of the audit reports (required on every link)'
         required: true
         default: ''
       state_run_id:
@@ -31,6 +24,10 @@ on:
         required: false
         type: boolean
         default: false
+      retry_no_bars:
+        description: 'First link only: query again the ranges already confirmed as no bars: all, or symbols (EURUSD,GBPUSD). Empty = skip them'
+        required: false
+        default: ''
 
 concurrency:
   group: forex-ctrader-repair-${{ inputs.broker }}
@@ -39,6 +36,7 @@ concurrency:
 
 jobs:
   repair:
+    # Group 1 (Hugging Face).
     concurrency:
       group: hf-write-kline-forex-ctrader
       cancel-in-progress: false
@@ -46,24 +44,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
-      contents: write
-      pull-requests: write
-      actions: write
+      contents: read
+      actions: read
+    outputs:
+      has_state: ${{ steps.decide.outputs.has_state }}
+      chain_status: ${{ steps.decide.outputs.chain_status }}
+      first_run_id: ${{ steps.decide.outputs.first_run_id }}
+    env:
+      BROKER: ${{ inputs.broker }}
+      REPORT_SHA: ${{ inputs.report_sha }}
+      STATE_RUN_ID: ${{ inputs.state_run_id }}
+      STATE_ATTEMPT: ${{ inputs.state_attempt }}
+      RETRY: ${{ inputs.retry_aged_out_range }}
 
     steps:
       - name: Validate inputs
         id: route
         env:
-          INPUT_BROKER: ${{ inputs.broker }}
-          REPORT_SOURCE: ${{ inputs.report_source || 'audit' }}
-          REPORT_SHA: ${{ inputs.report_sha }}
-          STATE_RUN_ID: ${{ inputs.state_run_id }}
-          STATE_ATTEMPT: ${{ inputs.state_attempt }}
-          RETRY: ${{ inputs.retry_aged_out_range }}
+          RETRY_NO_BARS: ${{ inputs.retry_no_bars }}
         run: |
           set -euo pipefail
-          case "$INPUT_BROKER" in icmarkets|pepperstone) ;; *) echo 'Invalid broker' >&2; exit 1 ;; esac
-          case "$REPORT_SOURCE" in audit|manual) ;; *) echo 'Invalid report source' >&2; exit 1 ;; esac
+          [[ "$BROKER" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ && "$BROKER" != all ]] || { echo 'Invalid broker' >&2; exit 1; }
           [[ "$REPORT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo 'A full report SHA is required on every link' >&2; exit 1; }
           if [ -z "$STATE_RUN_ID" ]; then
             [ -z "$STATE_ATTEMPT" ] || { echo 'state_attempt requires state_run_id' >&2; exit 1; }
@@ -71,97 +72,42 @@ jobs:
             [[ "$STATE_RUN_ID" =~ ^[0-9]+$ ]] || { echo 'Invalid state_run_id' >&2; exit 1; }
             [[ "$STATE_ATTEMPT" =~ ^[0-9]+$ ]] || { echo 'state_attempt is required with state_run_id' >&2; exit 1; }
           fi
-          {
-            echo "broker=$INPUT_BROKER"
-            echo "report_source=$REPORT_SOURCE"
-            echo "report_sha=$REPORT_SHA"
-            echo "state_run_id=$STATE_RUN_ID"
-            echo "state_attempt=$STATE_ATTEMPT"
-            echo "retry=$RETRY"
-          } >> "$GITHUB_OUTPUT"
+          retry_no_bars="${RETRY_NO_BARS// /}"
+          [[ "$retry_no_bars" =~ ^[A-Za-z0-9._,-]*$ ]] || { echo 'Invalid retry_no_bars' >&2; exit 1; }
+          [ -z "$retry_no_bars" ] || [ -z "$STATE_RUN_ID" ] || { echo 'retry_no_bars is only for the first link; the state already holds the choice' >&2; exit 1; }
+          echo "retry_no_bars=$retry_no_bars" >> "$GITHUB_OUTPUT"
 
       - name: Checkout workflow repo
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref_name }}  # the tip when a queued run starts: shows which files are committed
           persist-credentials: false
 
       - name: Checkout audit input at report SHA
-        if: steps.route.outputs.state_run_id == ''
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.route.outputs.report_sha }}
+          ref: ${{ inputs.report_sha }}
           path: audit-src
+          sparse-checkout: reports/forex/ctrader/audit/${{ inputs.broker }}
           persist-credentials: false
 
-      - name: Validate report identity
-        if: steps.route.outputs.state_run_id == ''
-        env:
-          BROKER: ${{ steps.route.outputs.broker }}
+      - name: Check audit input
         run: |
-          python3 -I - "$BROKER" <<'PYCODE'
-          import json, sys
-          broker = sys.argv[1]
-          with open(f"audit-src/reports/forex/ctrader/ctrader_audit_{broker}.json", encoding="utf-8") as f:
-              report = json.load(f)
-          if not isinstance(report, dict) or report.get("broker") != broker or not isinstance(report.get("results"), list):
-              raise SystemExit("Invalid audit report or broker identity")
-          PYCODE
+          [ -d "audit-src/reports/forex/ctrader/audit/$BROKER" ] \
+            || { echo "No audit reports of $BROKER at $REPORT_SHA" >&2; exit 1; }
 
       - name: Download repair state
-        if: steps.route.outputs.state_run_id != ''
+        if: inputs.state_run_id != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BROKER: ${{ steps.route.outputs.broker }}
-          STATE_RUN_ID: ${{ steps.route.outputs.state_run_id }}
-          STATE_ATTEMPT: ${{ steps.route.outputs.state_attempt }}
         run: |
           set -euo pipefail
           rm -rf /tmp/repair-state-in && mkdir -p /tmp/repair-state-in
           gh run download "$STATE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "ctrader-repair-state-${BROKER}-${STATE_ATTEMPT}" --dir /tmp/repair-state-in \
-            || { echo 'state_artifact_missing: nothing was committed; recover from the committed report' >&2; exit 1; }
-
-      - name: Select mode
-        id: mode
-        env:
-          BROKER: ${{ steps.route.outputs.broker }}
-          REPORT_SHA: ${{ steps.route.outputs.report_sha }}
-          STATE_RUN_ID: ${{ steps.route.outputs.state_run_id }}
-        run: |
-          python3 -I - <<'PYCODE'
-          import json, os
-          out = os.environ["GITHUB_OUTPUT"]
-          broker = os.environ["BROKER"]
-          sha = os.environ["REPORT_SHA"]
-          mode = "resume"
-          if os.environ.get("STATE_RUN_ID"):
-              base = "/tmp/repair-state-in"
-              try:
-                  with open(os.path.join(base, "chain_state.json"), encoding="utf-8") as f:
-                      state = json.load(f)
-                  with open(os.path.join(base, f"repair_{broker}.json"), encoding="utf-8") as f:
-                      report = json.load(f)
-              except (OSError, ValueError):
-                  raise SystemExit("state_artifact_invalid: chain_state or repair report unreadable")
-              if state.get("schema_version") != 1 or state.get("broker") != broker:
-                  raise SystemExit("state_artifact_invalid: schema or broker mismatch")
-              if state.get("source_report_sha") != sha:
-                  raise SystemExit("state_artifact_invalid: source_report_sha does not match report_sha")
-              if not isinstance(report, dict) or report.get("broker") != broker:
-                  raise SystemExit("state_artifact_invalid: repair report broker mismatch")
-              status = state.get("chain_status")
-              if status not in ("in_progress", "fatal", "ended_clean"):
-                  raise SystemExit("state_artifact_invalid: chain_status unknown")
-              if (status == "ended_clean") != (state.get("commit_pending") is True):
-                  raise SystemExit("state_artifact_invalid: commit_pending inconsistent")
-              if status == "ended_clean":
-                  mode = "commit_only"
-          with open(out, "a", encoding="utf-8") as f:
-              f.write(f"mode={mode}\n")
-          PYCODE
+            || { echo 'state_artifact_missing: run a new audit; finished symbols are already committed' >&2; exit 1; }
 
       - name: Clone collector repo
-        if: steps.mode.outputs.mode == 'resume'
         env:
           COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
@@ -170,7 +116,6 @@ jobs:
             collector
 
       - name: Login to ghcr.io
-        if: steps.mode.outputs.mode == 'resume'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -178,20 +123,16 @@ jobs:
           password: ${{ secrets.GHCR_PAT }}
 
       - name: Pull k-line-collector image
-        if: steps.mode.outputs.mode == 'resume'
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: docker pull "$IMAGE"
 
       - name: Run repair link
         id: process
-        if: steps.mode.outputs.mode == 'resume'
         timeout-minutes: 335
+        continue-on-error: true  # finished symbols are published even when the link stops; see Final gate
         env:
-          BROKER: ${{ steps.route.outputs.broker }}
-          REPORT_SHA: ${{ steps.route.outputs.report_sha }}
-          STATE_RUN_ID: ${{ steps.route.outputs.state_run_id }}
-          RETRY: ${{ steps.route.outputs.retry }}
+          RETRY_NO_BARS: ${{ steps.route.outputs.retry_no_bars }}
           TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           HF_TOKEN_FOREX: ${{ secrets.HF_TOKEN_FOREX }}
@@ -200,25 +141,21 @@ jobs:
         run: |
           set -euo pipefail
           run_started_at="$(date +%s)"
-          rm -rf /tmp/repair-state-out /tmp/repair-data && mkdir -p /tmp/repair-state-out /tmp/repair-data
-          chmod 777 /tmp/repair-state-out /tmp/repair-data
+          rm -rf /tmp/repair-out /tmp/repair-data && mkdir -p /tmp/repair-out /tmp/repair-data
+          chmod 777 /tmp/repair-out /tmp/repair-data
           args=(--broker "$BROKER" --report-sha "$REPORT_SHA" --deadline-minutes 315
-                --state-out /app/state-out)
+                --audit-dir /app/audit --reports-dir /app/reports --state-out /app/state-out)
           mounts=(-v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro"
                   -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro"
-                  -v /tmp/repair-state-out:/app/state-out
+                  -v "$GITHUB_WORKSPACE/audit-src/reports/forex/ctrader:/app/audit:ro"
+                  -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/reports:ro"
+                  -v /tmp/repair-out:/app/state-out
                   -v /tmp/repair-data:/app/data/forex-ctrader)
           if [ -n "$STATE_RUN_ID" ]; then
             args+=(--state-in /app/state-in)
             mounts+=(-v /tmp/repair-state-in:/app/state-in:ro)
-          else
-            args+=(--audit-json "/app/audit/ctrader_audit_${BROKER}.json")
-            mounts+=(-v "$GITHUB_WORKSPACE/audit-src/reports/forex/ctrader:/app/audit:ro")
-            if [ -f "$GITHUB_WORKSPACE/reports/forex/ctrader/repair_${BROKER}.json" ]; then
-              args+=(--prior-report "/app/prior/repair_${BROKER}.json")
-              mounts+=(-v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/prior:ro")
-            fi
           fi
+          [ -z "$RETRY_NO_BARS" ] || args+=(--retry-no-bars "$RETRY_NO_BARS")
           [ "$RETRY" != 'true' ] || args+=(--retry-aged-out-range)
           docker run --rm --name ctrader-repair \
             -e TURSO_DATABASE_URL -e TURSO_AUTH_TOKEN -e HF_TOKEN_FOREX -e HF_REPO_FOREX \
@@ -230,139 +167,103 @@ jobs:
         if: always()
         run: docker rm -f ctrader-repair >/dev/null 2>&1 || true
 
-      # The container writes the state files as its own user with mode 0600.
+      # The container writes its files as its own user with mode 0600.
       - name: Fix output permissions
         if: always()
-        run: sudo chmod -R a+rX /tmp/repair-state-out || true
+        run: sudo chmod -R a+rwX /tmp/repair-out || true
 
       - name: Decide chain outcome
         id: decide
-        if: always() && steps.mode.outcome == 'success'
-        env:
-          MODE: ${{ steps.mode.outputs.mode }}
-          BROKER: ${{ steps.route.outputs.broker }}
-          FIRST_RUN_ID_DEFAULT: ${{ github.run_id }}
+        if: always() && steps.process.outcome != 'skipped'
         run: |
           python3 -I - <<'PYCODE'
-          import json, os
-          out = os.environ["GITHUB_OUTPUT"]
-          broker = os.environ["BROKER"]
-          mode = os.environ.get("MODE", "resume")
-          final, has_state, status, dispatch = False, False, "missing", False
-          first_run_id = os.environ["FIRST_RUN_ID_DEFAULT"]
-          if mode == "commit_only":
-              src = "/tmp/repair-state-in"
-          else:
-              src = "/tmp/repair-state-out"
+          import json, os, pathlib
+          out = pathlib.Path("/tmp/repair-out")
+          result = {"has_state": "false", "chain_status": "missing", "first_run_id": os.environ["GITHUB_RUN_ID"]}
+          lines = ["Repair link crashed before it wrote its state."]
           try:
-              with open(os.path.join(src, "chain_state.json"), encoding="utf-8") as f:
-                  state = json.load(f)
-              has_state = mode == "resume"
-              status = state.get("chain_status", "missing")
-              if isinstance(state.get("first_run_id"), str) and state["first_run_id"].isdigit():
-                  first_run_id = state["first_run_id"]
+              state = json.loads((out / "state" / "chain_state.json").read_text(encoding="utf-8"))
           except (OSError, ValueError):
-              pass
-          if mode == "commit_only":
-              final = True
-          else:
-              final = status == "ended_clean"
-              dispatch = status == "in_progress"
-          with open(out, "a", encoding="utf-8") as f:
-              f.write(f"final={'true' if final else 'false'}\n")
-              f.write(f"has_state={'true' if has_state else 'false'}\n")
-              f.write(f"chain_status={status}\n")
-              f.write(f"dispatch={'true' if dispatch else 'false'}\n")
-              f.write(f"first_run_id={first_run_id}\n")
+              state = None
+          if state is not None:
+              result.update(has_state="true", chain_status=state["chain_status"], first_run_id=state["first_run_id"])
+              errors = state["errors"]
+              lines = [f"Repair of {state['broker']}.", "", f"- Chain status: {state['chain_status']} {state['fatal_reason'] or ''}".rstrip(),
+                       f"- Symbols left: {state['remaining_symbols']}", f"- Timeframes by state: {state['counts']}",
+                       f"- Source audit commit: {state['source_report_sha']}", f"- First run: {state['first_run_id']}",
+                       f"- Not repaired in this link: {len(errors)}"]
+              lines += [f"  - {e['symbol']} {e['timeframe']}: {e['reason']}" for e in errors[:50]]
+              artifact = pathlib.Path("/tmp/repair-publish")
+              artifact.mkdir(parents=True, exist_ok=True)
+              (out / "publish").rename(artifact / "files")
+              (artifact / "body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## cTrader repair\n\n" + "\n".join(lines) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.writelines(f"{k}={v}\n" for k, v in result.items())
           PYCODE
-
-      - name: Stage final report
-        id: stage
-        if: steps.decide.outputs.final == 'true'
-        env:
-          MODE: ${{ steps.mode.outputs.mode }}
-          BROKER: ${{ steps.route.outputs.broker }}
-          FIRST_RUN_ID: ${{ steps.decide.outputs.first_run_id }}
-          REPORT_SHA: ${{ steps.route.outputs.report_sha }}
-        run: |
-          set -euo pipefail
-          if [ "$MODE" = commit_only ]; then src=/tmp/repair-state-in; else src=/tmp/repair-state-out; fi
-          cp "$src/repair_${BROKER}.json" "reports/forex/ctrader/repair_${BROKER}.json"
-          {
-            echo "Repair report for ${BROKER}."
-            echo
-            echo "- Source report commit: ${REPORT_SHA}"
-            echo "- First repair run: ${FIRST_RUN_ID}"
-            echo "- Chain status: ended_clean (committed only after the state artifact was uploaded)"
-          } > "$RUNNER_TEMP/repair-pr-body.md"
 
       - name: Upload repair state
         if: always() && steps.decide.outputs.has_state == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: ctrader-repair-state-${{ steps.route.outputs.broker }}-${{ github.run_attempt }}
-          path: /tmp/repair-state-out/
+          name: ctrader-repair-state-${{ inputs.broker }}-${{ github.run_attempt }}
+          path: /tmp/repair-out/state/
           if-no-files-found: error
           retention-days: 7
 
-      - name: Dispatch next repair link
-        id: dispatch
-        if: steps.decide.outputs.dispatch == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BROKER: ${{ steps.route.outputs.broker }}
-          REPORT_SOURCE: ${{ steps.route.outputs.report_source }}
-          REPORT_SHA: ${{ steps.route.outputs.report_sha }}
-          RETRY: ${{ steps.route.outputs.retry }}
-        run: |
-          set -euo pipefail
-          gh workflow run forex-ctrader-repair.yml --ref "$GITHUB_REF_NAME" \
-            -f broker="$BROKER" -f report_source="$REPORT_SOURCE" -f report_sha="$REPORT_SHA" \
-            -f state_run_id="$GITHUB_RUN_ID" -f state_attempt="$GITHUB_RUN_ATTEMPT" \
-            -F retry_aged_out_range="$RETRY"
-
-      - name: Create pull request
-        id: create-pull-request
-        if: steps.decide.outputs.final == 'true'
-        uses: peter-evans/create-pull-request@v7
+      - name: Upload finished reports
+        if: always() && steps.decide.outputs.has_state == 'true'
+        uses: actions/upload-artifact@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: update cTrader repair report [skip ci]"
-          branch: "auto/ctrader-repair-${{ steps.route.outputs.broker }}-${{ steps.decide.outputs.first_run_id }}"
-          title: "chore: update cTrader repair report"
-          body-path: ${{ runner.temp }}/repair-pr-body.md
-          delete-branch: true
-          add-paths: |
-            reports/forex/ctrader/repair_${{ steps.route.outputs.broker }}.json
-
-      - name: Enable auto-merge
-        if: steps.create-pull-request.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          PR_URL="${{ steps.create-pull-request.outputs.pull-request-url }}"
-          gh pr merge "$PR_URL" --auto --squash || \
-          gh pr merge "$PR_URL" --squash
+          name: ctrader-repair-publish-${{ github.run_attempt }}
+          path: /tmp/repair-publish/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Final gate
         if: always()
         env:
-          MODE: ${{ steps.mode.outputs.mode }}
           CHAIN_STATUS: ${{ steps.decide.outputs.chain_status }}
-          PROCESS_OUTCOME: ${{ steps.process.outcome }}
-          DISPATCH_NEEDED: ${{ steps.decide.outputs.dispatch }}
-          DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
         run: |
-          set -euo pipefail
-          if [ "$MODE" = resume ] && [ "$PROCESS_OUTCOME" != success ]; then
-            echo "Repair link failed (chain_status=${CHAIN_STATUS:-missing}); state artifact retained where uploaded" >&2
-            exit 1
-          fi
-          if [ "$MODE" = resume ] && [ "${CHAIN_STATUS:-missing}" = missing ]; then
-            echo 'Repair link succeeded but chain_state.json is missing or unreadable; no state was kept and no next link was dispatched' >&2
-            exit 1
-          fi
-          if [ "$DISPATCH_NEEDED" = true ] && [ "$DISPATCH_OUTCOME" != success ]; then
-            echo 'Next repair link could not be dispatched; recover with state_run_id and state_attempt' >&2
-            exit 1
-          fi
+          case "${CHAIN_STATUS:-missing}" in
+            in_progress|ended_clean) ;;
+            fatal)
+              echo "Repair link stopped; finished symbols are still published. Fix the cause in the summary, then dispatch again with report_sha=$REPORT_SHA state_run_id=$GITHUB_RUN_ID state_attempt=$GITHUB_RUN_ATTEMPT" >&2
+              exit 1 ;;
+            *)
+              echo 'Repair link wrote no readable chain_state.json; no next link is dispatched. Dispatch this link again with the same inputs' >&2
+              exit 1 ;;
+          esac
+
+  publish:
+    needs: repair
+    if: ${{ !cancelled() && needs.repair.outputs.has_state == 'true' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/forex-ctrader-publish.yml
+    with:
+      artifact: ctrader-repair-publish-${{ github.run_attempt }}
+      branch: auto/ctrader-repair-${{ inputs.broker }}-${{ needs.repair.outputs.first_run_id }}
+      title: "chore: update cTrader repair reports (${{ inputs.broker }})"
+
+  # A failed publication does not stop the chain: the next link carries the files and publishes them again.
+  next:
+    needs: [repair, publish]
+    if: ${{ !cancelled() && needs.repair.outputs.chain_status == 'in_progress' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch next repair link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BROKER: ${{ inputs.broker }}
+          REPORT_SHA: ${{ inputs.report_sha }}
+          RETRY: ${{ inputs.retry_aged_out_range }}
+        run: |
+          gh workflow run forex-ctrader-repair.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f broker="$BROKER" -f report_sha="$REPORT_SHA" \
+            -f state_run_id="$GITHUB_RUN_ID" -f state_attempt="$GITHUB_RUN_ATTEMPT" \
+            -F retry_aged_out_range="$RETRY"

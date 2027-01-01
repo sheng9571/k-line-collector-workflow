@@ -26,8 +26,10 @@ jobs:
     env:
       BROKER: ${{ inputs.broker || 'all' }}
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
 
     steps:
       - name: Check for an unpublished snapshot
@@ -105,26 +107,30 @@ jobs:
         run: |
           printf '## cTrader symbol check\n\nComparison did not complete for `%s`. No snapshot PR was created by this run. See the failed step for details.\n' "$BROKER" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create pull request
-        id: create-pull-request
+      - name: Prepare changed snapshots
         if: steps.compare.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: update cTrader symbol exports [skip ci]"
-          branch: "auto/ctrader-symbol-update-${{ github.run_id }}"
-          title: "chore: update cTrader symbol exports"
-          body-path: ${{ runner.temp }}/ctrader-symbol-changes.md
-          delete-branch: true
-          add-paths: |
-            reports/forex/ctrader/icmarkets.json
-            reports/forex/ctrader/pepperstone.json
-
-      - name: Enable auto-merge
-        if: steps.create-pull-request.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          PR_URL="${{ steps.create-pull-request.outputs.pull-request-url }}"
-          gh pr merge "$PR_URL" --auto --squash || \
-          gh pr merge "$PR_URL" --squash
+          mkdir -p "$RUNNER_TEMP/publish/files"
+          cp reports/forex/ctrader/icmarkets.json reports/forex/ctrader/pepperstone.json "$RUNNER_TEMP/publish/files/"
+          cp "$RUNNER_TEMP/ctrader-symbol-changes.md" "$RUNNER_TEMP/publish/body.md"
+
+      - name: Upload changed snapshots
+        if: steps.compare.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrader-symbols-publish-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publish/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: update-symbols
+    if: needs.update-symbols.outputs.changed == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/forex-ctrader-publish.yml
+    with:
+      artifact: ctrader-symbols-publish-${{ github.run_attempt }}
+      branch: auto/ctrader-symbol-update-${{ github.run_id }}
+      title: "chore: update cTrader symbol exports"

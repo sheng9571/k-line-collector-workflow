@@ -1,0 +1,93 @@
+name: Forex cTrader Publish Reports
+
+# The only way cTrader workflows change this repository: one pull request at a time, always from the current
+# branch tip. Callers upload an artifact (files/, optional delete.txt, body.md); see
+# scripts/apply_ctrader_reports.py.
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: 'Artifact of this run with files/, body.md and optional delete.txt'
+        required: true
+        type: string
+      branch:
+        description: 'Pull request branch (auto/ctrader-...)'
+        required: true
+        type: string
+      title:
+        description: 'Pull request title and commit message'
+        required: true
+        type: string
+    outputs:
+      sha:
+        description: 'Commit that contains the published reports'
+        value: ${{ jobs.publish.outputs.sha }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Group 2 (repository writes). Group 1 (Hugging Face) is hf-write-kline-forex-ctrader.
+    concurrency:
+      group: repo-write-forex-ctrader
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      sha: ${{ steps.merge.outputs.sha || steps.base.outputs.sha }}
+
+    steps:
+      - name: Checkout the current branch tip
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Record base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Download reports
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/publish
+
+      - name: Apply reports
+        run: python3 -I scripts/apply_ctrader_reports.py "$RUNNER_TEMP/publish" reports/forex/ctrader
+
+      - name: Create pull request
+        id: create-pull-request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          commit-message: "${{ inputs.title }} [skip ci]"
+          branch: ${{ inputs.branch }}
+          title: ${{ inputs.title }}
+          body-path: ${{ runner.temp }}/publish/body.md
+          delete-branch: true
+          add-paths: |
+            reports/forex/ctrader
+
+      # The group is released only after the merge, so the next publication starts from the new tip.
+      - name: Merge pull request
+        id: merge
+        if: steps.create-pull-request.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ steps.create-pull-request.outputs.pull-request-url }}
+          MERGE_WAIT_SECONDS: '20'
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            # --auto is refused when nothing blocks the PR; then merge at once.
+            gh pr merge "$PR_URL" --auto --squash || gh pr merge "$PR_URL" --squash || true
+            if [ "$(gh pr view "$PR_URL" --json state --jq .state)" = MERGED ]; then
+              echo "sha=$(gh pr view "$PR_URL" --json mergeCommit --jq .mergeCommit.oid)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$MERGE_WAIT_SECONDS"
+          done
+          echo "::error::$PR_URL was not merged. Merge it, or close it and dispatch the workflow again." >&2
+          exit 1

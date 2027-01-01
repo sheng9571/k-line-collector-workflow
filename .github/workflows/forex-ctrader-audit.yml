@@ -6,20 +6,85 @@ on:
   workflow_dispatch:
     inputs:
       broker:
-        description: 'Broker (icmarkets / pepperstone / all)'
+        description: 'Broker ID, or all (starts one run per broker)'
         required: false
         default: 'all'
+      retry_no_bars:
+        description: 'Repair again the ranges already confirmed as no bars: all, or symbols (EURUSD,GBPUSD). Empty = skip them'
+        required: false
+        default: ''
+      resume_after:
+        description: 'Continue after this symbol (set by the previous link; for recovery use next_cursor of its summary)'
+        required: false
+        default: ''
+
+concurrency:
+  group: forex-ctrader-audit-${{ inputs.broker || 'all' }}
+  cancel-in-progress: false
+  queue: max
 
 jobs:
-  audit:
+  fan-out:
+    if: (inputs.broker || 'all') == 'all'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       actions: write
-
     steps:
       - name: Checkout workflow repo
         uses: actions/checkout@v4
+
+      - name: Start one audit per broker
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RETRY_NO_BARS: ${{ inputs.retry_no_bars }}
+          RESUME_AFTER: ${{ inputs.resume_after }}
+        run: |
+          set -euo pipefail
+          [ -z "$RESUME_AFTER" ] || { echo 'resume_after needs one broker' >&2; exit 1; }
+          # Every broker with a symbol export (reports/forex/ctrader/{broker}.json) is audited.
+          for file in reports/forex/ctrader/*.json; do
+            broker="$(basename "$file" .json)"
+            case "$broker" in coverage_*) continue ;; esac
+            gh workflow run forex-ctrader-audit.yml --ref "$GITHUB_REF_NAME" \
+              -f broker="$broker" -f retry_no_bars="$RETRY_NO_BARS"
+          done
+
+  audit:
+    if: (inputs.broker || 'all') != 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    # Group 1: the audit only reads Hugging Face, but it shares the account's rate limit with the writers.
+    concurrency:
+      group: hf-write-kline-forex-ctrader
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.decide.outputs.ready }}
+      fatal: ${{ steps.decide.outputs.fatal }}
+      remaining: ${{ steps.decide.outputs.remaining }}
+      next_cursor: ${{ steps.decide.outputs.next_cursor }}
+    env:
+      BROKER: ${{ inputs.broker }}
+      RESUME_AFTER: ${{ inputs.resume_after }}
+
+    steps:
+      - name: Validate inputs
+        env:
+          RETRY_NO_BARS: ${{ inputs.retry_no_bars }}
+        run: |
+          set -euo pipefail
+          [[ "$BROKER" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || { echo 'Invalid broker' >&2; exit 1; }
+          [[ "$RESUME_AFTER" =~ ^[A-Za-z0-9._-]*$ ]] || { echo 'Invalid resume_after' >&2; exit 1; }
+          [[ "${RETRY_NO_BARS// /}" =~ ^[A-Za-z0-9._,-]*$ ]] || { echo 'Invalid retry_no_bars' >&2; exit 1; }
+
+      - name: Checkout workflow repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # the tip when a queued run starts, with the newest no_bars records
+          persist-credentials: false
 
       - name: Clone collector repo
         env:
@@ -41,90 +106,155 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: docker pull "$IMAGE"
 
-      - name: Run and validate all selected audits
+      - name: Run audit link
+        id: process
+        timeout-minutes: 335
+        continue-on-error: true  # finished symbols are published even when the link stops; see Final gate
         env:
-          BROKER: ${{ inputs.broker || 'all' }}
           HF_TOKEN_FOREX: ${{ secrets.HF_TOKEN_FOREX }}
           HF_REPO_FOREX: ${{ secrets.HF_REPO_FOREX }}
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
         run: |
           set -euo pipefail
-          case "$BROKER" in
-            all) brokers=(icmarkets pepperstone) ;;
-            icmarkets|pepperstone) brokers=("$BROKER") ;;
-            *) echo 'Invalid broker' >&2; exit 1 ;;
-          esac
-          root="$(mktemp -d "${RUNNER_TEMP}/ctrader-audit.XXXXXXXX")"
-          echo "AUDIT_ROOT=$root" >> "$GITHUB_ENV"
-          for broker in "${brokers[@]}"; do
-            mkdir "$root/$broker"
-            chmod 777 "$root/$broker"
-            docker run --rm \
-              -e HF_TOKEN_FOREX -e HF_REPO_FOREX -e SKIP_HF_UPLOAD=1 \
-              -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
-              -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
-              -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/reports/forex/ctrader:ro" \
-              -v "$root/$broker:/app/data/forex-ctrader/audit" \
-              "$IMAGE" forex-ctrader audit --broker "$broker" \
-                --audit-output-dir /app/data/forex-ctrader/audit \
-                --schedule-json /app/reports/forex/ctrader/"$broker".json
-            python3 - "$root/$broker/ctrader_audit.json" "$broker" <<'PYCODE'
-          import json, sys
-          with open(sys.argv[1], encoding="utf-8") as f:
-              report = json.load(f)
-          if not isinstance(report, dict) or report.get("broker") != sys.argv[2] or not isinstance(report.get("results"), list):
-              raise SystemExit("Invalid audit report or broker identity")
-          PYCODE
-          done
+          run_started_at="$(date +%s)"
+          rm -rf /tmp/audit-out && mkdir -p /tmp/audit-out && chmod 777 /tmp/audit-out
+          args=(--broker "$BROKER" --deadline-minutes 315 --state-out /app/state-out
+                --reports-dir /app/reports --schedule-json "/app/reports/${BROKER}.json")
+          [ -z "$RESUME_AFTER" ] || args+=(--resume-after "$RESUME_AFTER")
+          docker run --rm --name ctrader-audit \
+            -e HF_TOKEN_FOREX -e HF_REPO_FOREX -e SKIP_HF_UPLOAD=1 -e RUN_STARTED_AT="$run_started_at" \
+            -v "$GITHUB_WORKSPACE/collector/forex:/app/forex:ro" \
+            -v "$GITHUB_WORKSPACE/collector/common:/app/common:ro" \
+            -v "$GITHUB_WORKSPACE/reports/forex/ctrader:/app/reports:ro" \
+            -v /tmp/audit-out:/app/state-out \
+            "$IMAGE" forex-ctrader audit "${args[@]}"
 
-      - name: Copy, push and verify reports
-        id: publish
-        env:
-          BROKER: ${{ inputs.broker || 'all' }}
+      - name: Stop collector container
+        if: always()
+        run: docker rm -f ctrader-audit >/dev/null 2>&1 || true
+
+      # The container writes its files as its own user with mode 0600.
+      - name: Fix output permissions
+        if: always()
+        run: sudo chmod -R a+rwX /tmp/audit-out || true
+
+      - name: Decide chain outcome
+        id: decide
+        if: always() && steps.process.outcome != 'skipped'
         run: |
-          set -euo pipefail
-          case "$BROKER" in
-            all) brokers=(icmarkets pepperstone) ;;
-            icmarkets|pepperstone) brokers=("$BROKER") ;;
-            *) exit 1 ;;
-          esac
-          mkdir -p reports/forex/ctrader
-          for broker in "${brokers[@]}"; do
-            cp "$AUDIT_ROOT/$broker/ctrader_audit.json" "reports/forex/ctrader/ctrader_audit_${broker}.json"
-            git add "reports/forex/ctrader/ctrader_audit_${broker}.json"
-          done
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          if ! git diff --cached --quiet; then
-            git commit -m 'chore: update cTrader audit results [skip ci]'
-          fi
-          sha="$(git rev-parse HEAD)"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          git push
-          for broker in "${brokers[@]}"; do
-            git show "$sha:reports/forex/ctrader/ctrader_audit_${broker}.json" | cmp - "$AUDIT_ROOT/$broker/ctrader_audit.json"
-          done
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          python3 -I - <<'PYCODE'
+          import json, os, pathlib
+          out = pathlib.Path("/tmp/audit-out")
+          try:
+              summary = json.loads((out / "audit_summary.json").read_text(encoding="utf-8"))
+          except (OSError, ValueError):
+              summary = None
+          ready = summary is not None
+          result = {"ready": "true" if ready else "false", "fatal": "true", "remaining": "0", "next_cursor": "", "failed": "0"}
+          lines = ["Audit link crashed before it wrote a summary."]
+          if ready:
+              failed = summary["failed"]
+              result.update(fatal="true" if summary["fatal_reason"] else "false", remaining=str(summary["remaining"]),
+                            next_cursor=summary["next_cursor"] or "", failed=str(len(failed)))
+              lines = [f"Audit of {summary['broker']}.", "", f"- Symbols audited: {summary['audited']} ({summary['with_gaps']} with gaps to repair)",
+                       f"- Symbols left: {summary['remaining']}", f"- next_cursor: {summary['next_cursor']}",
+                       f"- Stopped early: {summary['fatal_reason'] or 'no'}", f"- HF revision: {summary['revision']}",
+                       f"- Failed symbols: {len(failed)}"]
+              lines += [f"  - {f['symbol']}: {f['error']}" for f in failed[:50]]
+              files = out / "publish"
+              artifact = pathlib.Path("/tmp/audit-publish")
+              artifact.mkdir(parents=True, exist_ok=True)
+              files.rename(artifact / "files")
+              (artifact / "delete.txt").write_text("".join(f"{p}\n" for p in summary["delete"]), encoding="utf-8")
+              (artifact / "body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## cTrader audit\n\n" + "\n".join(lines) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.writelines(f"{k}={v}\n" for k, v in result.items())
+          PYCODE
 
-      - name: Trigger repair workflows
+      - name: Upload audit reports
+        if: always() && steps.decide.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrader-audit-publish-${{ github.run_attempt }}
+          path: /tmp/audit-publish/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Final gate
+        if: always()
         env:
-          BROKER: ${{ inputs.broker || 'all' }}
-          REPORT_SHA: ${{ steps.publish.outputs.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          READY: ${{ steps.decide.outputs.ready }}
+          FATAL: ${{ steps.decide.outputs.fatal }}
+          FAILED: ${{ steps.decide.outputs.failed }}
+        run: |
+          if [ "$READY" != true ] || [ "$FATAL" != false ]; then
+            echo 'Audit link stopped; finished symbols are still published. Dispatch again with resume_after = next_cursor of the summary.' >&2
+            exit 1
+          fi
+          if [ "$FAILED" != 0 ]; then
+            echo "$FAILED symbol(s) could not be audited (see the summary); the chain continues without them." >&2
+            exit 1
+          fi
+
+  publish:
+    needs: audit
+    if: ${{ !cancelled() && needs.audit.outputs.ready == 'true' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/forex-ctrader-publish.yml
+    with:
+      artifact: ctrader-audit-publish-${{ github.run_attempt }}
+      branch: auto/ctrader-audit-${{ inputs.broker }}-${{ github.run_id }}
+      title: "chore: update cTrader audit results (${{ inputs.broker }})"
+
+  next:
+    needs: [audit, publish]
+    if: ${{ !cancelled() && needs.audit.outputs.fatal == 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BROKER: ${{ inputs.broker }}
+      RETRY_NO_BARS: ${{ inputs.retry_no_bars }}
+    steps:
+      - name: Dispatch next audit link
+        if: needs.audit.outputs.remaining != '0'
+        env:
+          NEXT_CURSOR: ${{ needs.audit.outputs.next_cursor }}
+        run: |
+          gh workflow run forex-ctrader-audit.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f broker="$BROKER" -f retry_no_bars="$RETRY_NO_BARS" -f resume_after="$NEXT_CURSOR"
+
+      - name: Checkout published reports
+        if: needs.audit.outputs.remaining == '0'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.publish.outputs.sha }}
+          persist-credentials: false
+
+      - name: Dispatch repair when there is something to repair
+        if: needs.audit.outputs.remaining == '0'
+        env:
+          REPORT_SHA: ${{ needs.publish.outputs.sha }}
         run: |
           set -euo pipefail
           [[ "$REPORT_SHA" =~ ^[0-9a-f]{40}$ ]]
-          case "$BROKER" in
-            all) brokers=(icmarkets pepperstone) ;;
-            icmarkets|pepperstone) brokers=("$BROKER") ;;
-            *) exit 1 ;;
-          esac
-          dispatched=()
-          for broker in "${brokers[@]}"; do
-            if gh workflow run forex-ctrader-repair.yml --field "broker=$broker" --field report_source=audit --field "report_sha=$REPORT_SHA"; then
-              dispatched+=("$broker")
-            else
-              echo "::error::Repair dispatch failed for $broker; already dispatched: ${dispatched[*]:-none}. Do not blindly retry dispatched brokers."
-              exit 1
-            fi
-          done
+          retry="${RETRY_NO_BARS// /}"
+          # Ranges confirmed as no bars are not in "gaps".
+          with_gaps="$(python3 -I - "$BROKER" <<'PYCODE'
+          import json, pathlib, sys
+          files = pathlib.Path("reports/forex/ctrader/audit", sys.argv[1]).glob("*.json")
+          print(sum(any(tf["gaps"] for tf in json.loads(p.read_text(encoding="utf-8"))["timeframes"].values()) for p in files))
+          PYCODE
+          )"
+          if [ "$with_gaps" = 0 ] && [ -z "$retry" ]; then
+            echo "::notice::No repair for $BROKER: no gaps, or only gaps already confirmed as no bars"
+            exit 0
+          fi
+          gh workflow run forex-ctrader-repair.yml --ref "$GITHUB_REF_NAME" \
+            -f broker="$BROKER" -f report_sha="$REPORT_SHA" -f retry_no_bars="$retry"

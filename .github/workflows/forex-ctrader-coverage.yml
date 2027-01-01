@@ -40,15 +40,18 @@ on:
 concurrency:
   group: forex-ctrader-coverage
   cancel-in-progress: false
+  queue: max  # without this, a newly queued run replaces a waiting continuation
 
 jobs:
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
       actions: write
+    outputs:
+      ready: ${{ steps.results.outputs.ready }}
 
     env:
       BROKER: ${{ inputs.broker }}
@@ -347,25 +350,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create PR with coverage results
-        id: create-pull-request
+      - name: Prepare coverage results
+        id: results
         if: steps.check.outputs.needs_more == 'false' && steps.check.outputs.fatal == 'false' && inputs.probe_only != 'true'
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: "chore: update cTrader coverage results [skip ci]"
-          branch: "auto/ctrader-coverage-${{ github.run_id }}"
-          title: "chore: update cTrader coverage results (${{ inputs.broker }})"
-          body-path: /tmp/ctrader-report.md
-          delete-branch: true
-          add-paths: |
-            reports/forex/ctrader/coverage_*.json
-
-      - name: Enable auto-merge
-        if: steps.create-pull-request.outputs.pull-request-number != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_URL: ${{ steps.create-pull-request.outputs.pull-request-url }}
         run: |
-          gh pr merge "$PR_URL" --auto --squash || \
-          gh pr merge "$PR_URL" --squash
+          mkdir -p "$RUNNER_TEMP/publish/files"
+          cp reports/forex/ctrader/coverage_*.json "$RUNNER_TEMP/publish/files/"
+          cp /tmp/ctrader-report.md "$RUNNER_TEMP/publish/body.md"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload coverage results
+        if: steps.results.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctrader-coverage-publish-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publish/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: coverage
+    if: needs.coverage.outputs.ready == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/forex-ctrader-publish.yml
+    with:
+      artifact: ctrader-coverage-publish-${{ github.run_attempt }}
+      branch: auto/ctrader-coverage-${{ github.run_id }}
+      title: "chore: update cTrader coverage results (${{ inputs.broker }})"
