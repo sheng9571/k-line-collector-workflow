@@ -13,7 +13,7 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 | Forex Collection | `forex-kline-collection.yml` | Manual / continuation (cron disabled) | Daily/backfill forex via MT5 |
 | Forex Symbol Update | `forex-symbol-update.yml` | Manual | Updates broker symbol metadata |
 | Forex PoC | `forex-poc.yml` | Manual | Interactive MT5 debugging via noVNC |
-| Forex cTrader Daily | `forex-ctrader-daily.yml` | Manual; cron commented out until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon–Fri) | cTrader daily window reconcile |
+| Forex cTrader Daily | `forex-ctrader-daily.yml` | Cron Mon–Fri (icmarkets 22:30 UTC, pepperstone 23:30 UTC) + manual | cTrader daily window reconcile |
 | Forex cTrader Backfill | `forex-ctrader-backfill.yml` | Manual (self-continues) | cTrader historical backfill to HuggingFace; optional `skip_hf_upload` preview |
 | cTrader Audit | `forex-ctrader-audit.yml` | Sunday UTC 08:00 + Manual (self-continues) | Detects gaps, one report per symbol; dispatches repair when there are gaps to repair |
 | cTrader Repair | `forex-ctrader-repair.yml` | Manual (audit dispatches it; self-continues) | Repairs gaps; remembers ranges that have no bars |
@@ -106,7 +106,9 @@ Compares the symbol list of the broker with the last saved list and opens a pull
 
 ```
 Monday-Friday:
-  21:00  cTrader Daily icmarkets (Mon–Fri, when enabled); pepperstone is 23:30 UTC; both cron entries are commented out until L4. MT5 cron is disabled
+  22:30  cTrader Daily icmarkets (06:30 UTC+8 the next day)
+  23:30  cTrader Daily pepperstone (07:30 UTC+8 the next day)
+  MT5 cron is disabled
 
 Daily:
   01:17  cTrader Symbol Update (09:17 UTC+8)

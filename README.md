@@ -38,7 +38,7 @@ k-line-collector/              ← Private (source code)
 | [forex-kline-collection](/.github/workflows/forex-kline-collection.yml) | Manual / continuation (cron disabled) | Daily/backfill collection via MetaTrader 5 |
 | [forex-symbol-update](/.github/workflows/forex-symbol-update.yml) | Manual | Updates broker symbol metadata and sessions |
 | [forex-poc](/.github/workflows/forex-poc.yml) | Manual | Interactive MT5 debugging via noVNC |
-| [forex-ctrader-daily](/.github/workflows/forex-ctrader-daily.yml) | Manual; cron commented out until L4 (icmarkets 21:00 UTC, pepperstone 23:30 UTC, Mon–Fri) | cTrader daily window reconcile |
+| [forex-ctrader-daily](/.github/workflows/forex-ctrader-daily.yml) | Cron Mon–Fri (icmarkets 22:30 UTC, pepperstone 23:30 UTC) + manual | cTrader daily window reconcile |
 | [forex-ctrader-backfill](/.github/workflows/forex-ctrader-backfill.yml) | Manual (self-continues) | cTrader historical backfill to HuggingFace; chained runs, optional `skip_hf_upload` preview |
 | [forex-ctrader-audit](/.github/workflows/forex-ctrader-audit.yml) | Sunday UTC 08:00 / Manual (self-continues) | Detects gaps, one report per symbol; dispatches repair when there are gaps to repair |
 | [forex-ctrader-repair](/.github/workflows/forex-ctrader-repair.yml) | Manual dispatch (the audit dispatches it; self-continues) | Fills gaps found by audit; remembers ranges that have no bars |
