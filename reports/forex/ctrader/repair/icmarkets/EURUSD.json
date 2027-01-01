@@ -3,17 +3,6 @@
 "broker": "icmarkets",
 "symbol": "EURUSD",
 "timeframes": {
-"M1": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M2": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M3": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M4": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M5": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M10": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M15": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"M30": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"H1": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"H4": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"H12": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]},
-"D1": {"state":"budget_exhausted","reason":null,"attempts":3,"first_attempt_at":"2027-01-01T04:24:19Z","last_attempt_at":"2027-01-01T06:09:14Z","gaps":[]}
+"M1": {"state":"budget_exhausted","reason":null,"attempts":4,"first_attempt_at":"2027-01-01T06:33:41Z","last_attempt_at":"2027-01-01T06:33:41Z","gaps":[]}
 }
 }
