@@ -93,6 +93,22 @@ class QueueTest(unittest.TestCase):
                 self.assertEqual((group['cancel-in-progress'], group['queue']), (False, 'max'), path.name)
 
 
+class InputDocumentationTest(unittest.TestCase):
+    def test_every_input_is_documented_and_nothing_else(self):
+        text = (ROOT / '.github/README.md').read_text(encoding='utf-8')
+        section = text.split('## cTrader Workflow Inputs\n', 1)[1].split('\n## ', 1)[0]
+        documented = {}
+        for part in section.split('\n### ')[1:]:
+            title, body = part.split('\n', 1)
+            documented[title] = re.findall(r'^\| `(\w+)` \|', body, re.M)
+        actual = {}
+        for path in WORKFLOWS.glob('forex-ctrader-*.yml'):
+            doc = yaml.safe_load(path.read_text(encoding='utf-8'))
+            if 'workflow_dispatch' in doc[True]:  # PyYAML reads the key `on` as True
+                actual[doc['name']] = list(doc[True]['workflow_dispatch']['inputs'])
+        self.assertEqual(documented, actual)
+
+
 class AuditWorkflowTest(WorkflowCase):
     def setUp(self):
         super().setUp()

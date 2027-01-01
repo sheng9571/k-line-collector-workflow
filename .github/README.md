@@ -23,6 +23,85 @@ This directory contains all GitHub Actions workflow definitions for K-line data 
 | TV FX Collection | `tv-fx-kline-collection.yml` | Manual | TradingView forex collection |
 | TV Symbol Check | `tv-symbol-check-forex.yml` | Saturday UTC 07:00 | Validates forex symbols on TradingView |
 
+## cTrader Workflow Inputs
+
+Actions → choose the workflow → **Run workflow** → branch `main`. Leave a field empty unless the table gives a reason to fill it. "Set by the chain" means that a run fills the field for its next run; fill it only to continue a stopped chain. Do not use GitHub **Re-run** for a chain.
+
+- Symbols use the exact cTrader name, for example `EURUSD`. Lists are separated by commas without spaces: `EURUSD,GBPUSD`.
+- Timeframes: `M1,M2,M3,M4,M5,M10,M15,M30,H1,H4,H12,D1,W1,MN1`. `M1` is one minute and `MN1` is one month.
+- A broker ID is `icmarkets` or `pepperstone`.
+
+### Forex cTrader Audit
+
+Finds missing bars on Hugging Face, then starts repair when there is something to repair.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to audit | Broker ID, or `all` (default, one run per broker) |
+| `retry_no_bars` | Query ranges again that were already confirmed as having no bars. Passed on to repair | Empty (default): skip them. `EURUSD,GBPUSD`: only these symbols. `all`: every symbol of the broker |
+| `resume_after` | Continue after this symbol. Set by the chain | Empty for a new audit. After a stopped run: `next_cursor` from its job summary, for example `EURUSD`. Not with `broker=all` |
+
+### Forex cTrader Repair
+
+Fills the gaps of an audit. The audit starts it, so a manual run is normally needed only to continue a stopped chain.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to repair | One broker ID; `all` is not accepted |
+| `report_sha` | Commit that holds the audit reports to work on | Required. Full 40-character SHA of the commit "chore: update cTrader audit results"; to continue a chain, the same SHA as the stopped run |
+| `state_run_id` | Run that holds the saved progress. Set by the chain | Empty for a new repair. To continue: the run ID of the stopped run (the number in its URL after `/runs/`). Saved progress is kept for 7 days |
+| `state_attempt` | Attempt of that run. Set by the chain | Empty for a new repair. To continue: normally `1`. Always together with `state_run_id` |
+| `retry_aged_out_range` | Try gaps again that were given up 90 days after the first attempt | Off (default) or on |
+| `retry_no_bars` | Query ranges again that were already confirmed as having no bars | As in the audit. Only for a new repair, not together with `state_run_id` |
+
+### Forex cTrader Backfill
+
+Downloads the full history of a broker.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to download | Broker ID (default `icmarkets`), or `all` |
+| `symbols` | Limit to these symbols | Empty: the broker whitelist. Or a list |
+| `timeframes` | Limit to these timeframes | Empty: all 14. Or a list such as `H1,D1` |
+| `force_restart` | Ignore the saved progress of the chain | `false` (default) or `true` |
+| `continuation_run_id` | Chain to continue. Set by the chain | Empty for a new backfill. To continue: the run ID of the first run of the chain, with the same symbols and timeframes |
+| `deadline_minutes` | Time budget of one run; the chain continues in the next run | `1` to `315` (default `315`). Too short can end in `no progress in this run` |
+| `skip_hf_upload` | Preview: collects data but uploads nothing to Hugging Face and does not continue | `false` (default) or `true`. `true` not together with `continuation_run_id` |
+
+### Forex cTrader Daily
+
+Fills missing bars of the last 7 days for series that already exist on Hugging Face. Every run covers all timeframes.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to update | `icmarkets` or `pepperstone`; required |
+| `symbols` | Limit to these symbols | Empty: the broker whitelist. Or a list |
+| `resume_after` | Continue after this position. Set by the chain | Empty for a new run. After a stopped run: `next_cursor` from its summary, in the form `icmarkets/EURUSD/H1` |
+
+### Forex cTrader Coverage Discovery
+
+Finds the earliest available bar of every symbol and timeframe. Backfill uses the result as its start.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to search | `all` (default), `icmarkets` or `pepperstone` |
+| `symbols` | Limit to these symbols | Empty: the broker whitelist. Or a list |
+| `timeframes` | Limit to these timeframes | Empty: all 14. Or a list |
+| `force_restart` | Ignore the saved progress of the chain | `false` (default) or `true` |
+| `continuation_run_id` | Chain to continue. Set by the chain | Empty for a new search. To continue: the run ID of the first run of the chain, with the same broker, symbols and timeframes |
+| `probe_only` | Only measure the request limits of the API: uploads an artifact, opens no pull request | `false` (default) or `true`; with `true` at most one symbol (default `EURUSD`) |
+| `deadline_minutes` | Time budget of one run; the chain continues in the next run | `1` to `315` (default `315`) |
+
+### Forex cTrader Symbol Update
+
+Compares the symbol list of the broker with the last saved list and opens a pull request when it changed.
+
+| Input | Meaning | Value |
+|-------|---------|-------|
+| `broker` | Broker to check | `all` (default), `icmarkets` or `pepperstone` |
+
+`Forex cTrader Publish Reports` has no inputs for people: other workflows call it.
+
 ## Schedule Overview (UTC)
 
 ```
