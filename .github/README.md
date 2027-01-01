@@ -56,7 +56,11 @@ Fills the gaps of an audit. The audit starts it, so a manual run is normally nee
 
 ### Forex cTrader Backfill
 
-Downloads the full history of a broker.
+Downloads the full history of a broker. M1 to M30 are stored in one file per year, H1 and longer in one file.
+
+- A symbol that still has monthly files on Hugging Face stops the run with `Hugging Face has monthly shards; remove them first`. Delete `data/<SYMBOL>/CTRADER_<BROKER>` there and start the backfill again.
+- `HF upload waits ... s (rate limit)` in the log is normal: the run continues by itself.
+- Estimated time for all symbols: icmarkets about 3 days, pepperstone about 14 days. The chain continues by itself, and the other cTrader jobs run between its links.
 
 | Input | Meaning | Value |
 |-------|---------|-------|
@@ -70,7 +74,7 @@ Downloads the full history of a broker.
 
 ### Forex cTrader Daily
 
-Fills missing bars of the last 7 days for series that already exist on Hugging Face. Every run covers all timeframes.
+Fills missing bars of the last 7 days for series that already exist on Hugging Face. Every run covers all timeframes. It starts by itself from Tuesday to Saturday at 06:30 (icmarkets) and 07:30 (pepperstone) UTC+8. Estimated time when all symbols are on Hugging Face: about 1 hour and up to 13 hours.
 
 | Input | Meaning | Value |
 |-------|---------|-------|
