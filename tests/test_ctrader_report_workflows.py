@@ -93,6 +93,46 @@ class QueueTest(unittest.TestCase):
                 self.assertEqual((group['cancel-in-progress'], group['queue']), (False, 'max'), path.name)
 
 
+class RetryTest(WorkflowCase):
+    def test_clone_pull_and_dispatch_are_tried_three_times(self):
+        runs = [s['run'] for path in sorted(WORKFLOWS.glob('forex-ctrader-*.yml'))
+                for job in yaml.safe_load(path.read_text(encoding='utf-8'))['jobs'].values()
+                for s in job.get('steps', []) if 'run' in s]
+        commands = [line.strip() for run in runs for line in run.splitlines()
+                    if re.search(r'(^|\s)(git clone|docker pull|gh workflow run|gh run download)\b', line)]
+        self.assertGreater(len(commands), 15)
+        self.assertEqual([c for c in commands if not c.startswith('retry ')], [])
+
+    def test_retry_stops_at_the_first_success_and_keeps_the_failure(self):
+        job = load('daily')['jobs']['daily']
+        run = step(job, 'Pull k-line-collector image')['run']
+        self.stub('sleep')
+        for failures, code, tries in ((0, 0, 1), (2, 0, 3), (9, 1, 3)):
+            count = self.root / 'count'
+            count.write_text('')
+            self.stub('docker', f'echo x >> "{count}"; [ "$(wc -l < "{count}")" -gt {failures} ]')
+            done, calls, _, _ = self.run_step(run, {'IMAGE': 'img'})
+            self.assertEqual((done != 0, sum(c.startswith('docker') for c in calls)), (bool(code), tries))
+
+
+class DailyGateTest(WorkflowCase):
+    def test_failed_symbols_make_the_job_red_but_the_chain_goes_on(self):
+        job = load('daily')['jobs']['daily']
+        out = self.root / 'daily-out'
+        out.mkdir()
+        good = {'fatal': False, 'remaining': 2, 'next_cursor': 'icmarkets/EURUSD/M1'}
+        for summary, dispatch, gate in ((good, 'true', 0), ({**good, 'failed_symbols': []}, 'true', 0),
+                                        ({**good, 'failed_symbols': ['XRPUSD']}, 'true', 1),
+                                        ({**good, 'fatal': True}, 'false', 1)):
+            self.write('daily-out/daily_summary.json', summary)
+            _, _, outputs, _ = self.run_step(step(job, 'Decide next link')['run'],
+                                             {'DAILY_OUTCOME': 'success', 'BROKER': 'icmarkets'},
+                                             [('/tmp/ctrader-daily/out', out)])
+            self.assertEqual(outputs['dispatch'], dispatch)
+            env = {'DAILY_OK': outputs['ok'], 'DISPATCH_NEEDED': dispatch, 'DISPATCH_OUTCOME': 'success', 'FAILED': outputs['failed']}
+            self.assertEqual(self.run_step(step(job, 'Final gate')['run'], env)[0], gate)
+
+
 class InputDocumentationTest(unittest.TestCase):
     def test_every_input_is_documented_and_nothing_else(self):
         text = (ROOT / '.github/README.md').read_text(encoding='utf-8')
@@ -123,6 +163,12 @@ class AuditWorkflowTest(WorkflowCase):
         self.assertEqual((code, [re.search(r'broker=(\S+)', c)[1] for c in calls]), (0, ['icmarkets', 'pepperstone']))
         self.assertTrue(all(c.endswith('retry_no_bars=EURUSD') for c in calls))
         self.assertNotEqual(self.run_step(run, {'RETRY_NO_BARS': '', 'RESUME_AFTER': 'X'})[0], 0)
+        # A broker whose audit cannot be started does not stop the next one.
+        self.stub('sleep')
+        self.stub('gh', '[[ "$*" != *broker=icmarkets* ]]')
+        code, calls, _, err = self.run_step(run, {'RETRY_NO_BARS': '', 'RESUME_AFTER': ''})
+        self.assertEqual((code, sum('broker=pepperstone' in c for c in calls)), (1, 1))
+        self.assertIn('icmarkets', err)
 
     def test_collector_arguments(self):
         self.stub('docker')
@@ -232,15 +278,20 @@ class RepairWorkflowTest(WorkflowCase):
         code, _, outputs, err = self.run_step(run, {}, [('/tmp/repair-out', out), ('/tmp/repair-publish', artifact)])
         self.assertEqual(code, 0, err)
         gate = step(self.jobs['repair'], 'Final gate')['run']
-        return outputs, self.run_step(gate, {'CHAIN_STATUS': outputs['chain_status'], 'REPORT_SHA': SHA})[0], artifact
+        return outputs, self.run_step(gate, {'CHAIN_STATUS': outputs['chain_status'], 'REPORT_SHA': SHA,
+                                             'FAILED': outputs['failed']})[0], artifact
 
     def test_outcomes(self):
         state = {'broker': 'icmarkets', 'chain_status': 'in_progress', 'fatal_reason': None, 'remaining_symbols': 3, 'counts': {},
                  'source_report_sha': SHA, 'first_run_id': '11', 'errors': [{'symbol': 'A', 'timeframe': 'H1', 'reason': 'x'}]}
         for status, gate in (('in_progress', 0), ('ended_clean', 0), ('fatal', 1)):
             outputs, code, artifact = self.decide(dict(state, chain_status=status))
-            self.assertEqual((outputs, code), ({'has_state': 'true', 'chain_status': status, 'first_run_id': '11'}, gate))
+            self.assertEqual((outputs, code), ({'has_state': 'true', 'chain_status': status, 'first_run_id': '11',
+                                                'failed': '0'}, gate))
             self.assertEqual(apply(artifact, self.root / 'target'), (0, 0))  # a link may finish no symbol
+        # A symbol that was passed over makes the job red; the next link depends on chain_status only.
+        outputs, code, _ = self.decide(dict(state, failed_symbols=['A']))
+        self.assertEqual((outputs['chain_status'], code), ('in_progress', 1))
         outputs, code, _ = self.decide(None)
         self.assertEqual((outputs['has_state'], outputs['chain_status'], code), ('false', 'missing', 1))
 

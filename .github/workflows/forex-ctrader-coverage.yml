@@ -96,7 +96,8 @@ jobs:
         env:
           K_LINE_COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 --branch main \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry git clone --depth 1 --branch main \
             "https://x-access-token:${K_LINE_COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
@@ -110,7 +111,9 @@ jobs:
       - name: Pull k-line-collector image
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
-        run: docker pull "$IMAGE"
+        run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry docker pull "$IMAGE"
 
       - name: Set run anchor
         id: anchor
@@ -337,8 +340,9 @@ jobs:
       - name: Trigger continuation
         if: steps.check.outputs.needs_more == 'true' && steps.check.outputs.fatal == 'false' && inputs.probe_only != 'true'
         run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
           # force_restart is not forwarded as true: the continuation must restore the chain state.
-          gh workflow run forex-ctrader-coverage.yml \
+          retry gh workflow run forex-ctrader-coverage.yml \
             --ref "$GITHUB_REF_NAME" \
             --field broker="$BROKER" \
             --field symbols="$IN_SYMBOLS" \
