@@ -58,7 +58,11 @@ Fills the gaps of an audit. The audit starts it, so a manual run is normally nee
 
 Downloads the full history of a broker. M1 to M30 are stored in one file per year, H1 and longer in one file.
 
-- A symbol that still has monthly files on Hugging Face stops the run with `Hugging Face has monthly shards; remove them first`. Delete `data/<SYMBOL>/CTRADER_<BROKER>` there and start the backfill again.
+- The problem of one symbol or timeframe does not stop the others. It is tried again later. If it still fails, the last run of the chain is red with `finished, but not loaded: <names and reasons>`; everything else is loaded, and Daily and audit run as usual.
+  - Symbols in that list: fix the cause, then run Backfill with the same `continuation_run_id`. Only these symbols are tried again.
+  - Timeframes in that list (`EURUSD/M1`): run a new Backfill with only these `symbols` and `timeframes`.
+  - `old_shard_layout`: the symbol still has monthly files on Hugging Face. Delete `data/<SYMBOL>/CTRADER_<BROKER>` there first.
+- A red run with another reason stopped the chain early, for example an outage or missing access. Fix the cause and run Backfill with `continuation_run_id` = the run ID of the first run. Do this within 7 days: GitHub then deletes the saved progress.
 - `HF upload waits ... s (rate limit)` in the log is normal: the run continues by itself.
 - Estimated time for all symbols: icmarkets about 1.5 days, pepperstone about 4 to 5 days. The chain continues by itself, and the other cTrader jobs run between its links.
 
