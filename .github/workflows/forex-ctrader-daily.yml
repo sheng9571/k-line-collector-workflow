@@ -82,7 +82,8 @@ jobs:
         env:
           COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry git clone --depth 1 \
             "https://x-access-token:${COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
@@ -96,7 +97,9 @@ jobs:
       - name: Pull k-line-collector image
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
-        run: docker pull "$IMAGE"
+        run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry docker pull "$IMAGE"
 
       - name: Prepare output directories
         run: |
@@ -159,11 +162,12 @@ jobs:
           out = os.environ["GITHUB_OUTPUT"]
           daily_ok = os.environ.get("DAILY_OUTCOME") == "success"
           path = "/tmp/ctrader-daily/out/daily_summary.json"
-          dispatch, next_cursor, ok = False, "", False
+          dispatch, next_cursor, ok, failed = False, "", False, []
           try:
               with open(path, encoding="utf-8") as f:
                   summary = json.load(f)
               ok = daily_ok and summary.get("fatal") is False
+              failed = summary.get("failed_symbols") or []
               remaining = summary.get("remaining")
               cursor = summary.get("next_cursor")
               if ok and isinstance(remaining, int) and remaining > 0:
@@ -177,6 +181,7 @@ jobs:
               f.write(f"ok={'true' if ok else 'false'}\n")
               f.write(f"dispatch={'true' if dispatch else 'false'}\n")
               f.write(f"next_cursor={next_cursor}\n")
+              f.write(f"failed={len(failed)}\n")
           PYCODE
 
       - name: Dispatch next Daily link
@@ -190,7 +195,8 @@ jobs:
           NEXT_CURSOR: ${{ steps.decide.outputs.next_cursor }}
         run: |
           set -euo pipefail
-          gh workflow run forex-ctrader-daily.yml --ref "$GITHUB_REF_NAME" \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry gh workflow run forex-ctrader-daily.yml --ref "$GITHUB_REF_NAME" \
             -f broker="$BROKER" -f symbols="$SYMBOLS" -f resume_after="$NEXT_CURSOR"
 
       - name: Record dispatch result
@@ -240,6 +246,7 @@ jobs:
           DAILY_OK: ${{ steps.decide.outputs.ok }}
           DISPATCH_NEEDED: ${{ steps.decide.outputs.dispatch }}
           DISPATCH_OUTCOME: ${{ steps.dispatch.outcome }}
+          FAILED: ${{ steps.decide.outputs.failed }}
         run: |
           set -euo pipefail
           if [ "$DAILY_OK" != 'true' ]; then
@@ -248,5 +255,9 @@ jobs:
           fi
           if [ "$DISPATCH_NEEDED" = 'true' ] && [ "$DISPATCH_OUTCOME" != 'success' ]; then
             echo 'Next Daily link could not be dispatched; re-dispatch with the summary next_cursor' >&2
+            exit 1
+          fi
+          if [ "${FAILED:-0}" != 0 ]; then
+            echo "$FAILED symbol(s) could not be uploaded (see the summary); the chain continues without them." >&2
             exit 1
           fi

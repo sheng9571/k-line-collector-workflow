@@ -31,6 +31,12 @@ Actions → choose the workflow → **Run workflow** → branch `main`. Leave a 
 - Timeframes: `M1,M2,M3,M4,M5,M10,M15,M30,H1,H4,H12,D1,W1,MN1`. `M1` is one minute and `MN1` is one month.
 - A broker ID is `icmarkets` or `pepperstone`.
 
+What a red run means, for all cTrader workflows:
+
+- **Names in the summary, and the next run was started:** only these symbols have a problem. The chain continues without them. Daily tries them again on the next day, repair after the next audit.
+- **The chain stopped:** read the reason in the summary, fix it, and continue as described for the workflow. Do not use GitHub Re-run.
+- Short outages of cTrader, Hugging Face, Turso or GitHub do not stop a run: it waits and tries again (log: `does not answer`, `HF read failed`, `waits`, `Retrying`). A run can look idle for up to about 30 minutes.
+
 ### Forex cTrader Audit
 
 Finds missing bars on Hugging Face, then starts repair when there is something to repair.

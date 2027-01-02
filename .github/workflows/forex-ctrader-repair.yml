@@ -102,8 +102,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
           rm -rf /tmp/repair-state-in && mkdir -p /tmp/repair-state-in
-          gh run download "$STATE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+          retry gh run download "$STATE_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "ctrader-repair-state-${BROKER}-${STATE_ATTEMPT}" --dir /tmp/repair-state-in \
             || { echo 'state_artifact_missing: run a new audit; finished symbols are already committed' >&2; exit 1; }
 
@@ -111,7 +112,8 @@ jobs:
         env:
           COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry git clone --depth 1 \
             "https://x-access-token:${COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
@@ -125,7 +127,9 @@ jobs:
       - name: Pull k-line-collector image
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/k-line-collector:latest
-        run: docker pull "$IMAGE"
+        run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry docker pull "$IMAGE"
 
       - name: Run repair link
         id: process
@@ -179,14 +183,15 @@ jobs:
           python3 -I - <<'PYCODE'
           import json, os, pathlib
           out = pathlib.Path("/tmp/repair-out")
-          result = {"has_state": "false", "chain_status": "missing", "first_run_id": os.environ["GITHUB_RUN_ID"]}
+          result = {"has_state": "false", "chain_status": "missing", "first_run_id": os.environ["GITHUB_RUN_ID"], "failed": "0"}
           lines = ["Repair link crashed before it wrote its state."]
           try:
               state = json.loads((out / "state" / "chain_state.json").read_text(encoding="utf-8"))
           except (OSError, ValueError):
               state = None
           if state is not None:
-              result.update(has_state="true", chain_status=state["chain_status"], first_run_id=state["first_run_id"])
+              result.update(has_state="true", chain_status=state["chain_status"], first_run_id=state["first_run_id"],
+                            failed=str(len(state.get("failed_symbols", []))))
               errors = state["errors"]
               lines = [f"Repair of {state['broker']}.", "", f"- Chain status: {state['chain_status']} {state['fatal_reason'] or ''}".rstrip(),
                        f"- Symbols left: {state['remaining_symbols']}", f"- Timeframes by state: {state['counts']}",
@@ -225,6 +230,7 @@ jobs:
         if: always()
         env:
           CHAIN_STATUS: ${{ steps.decide.outputs.chain_status }}
+          FAILED: ${{ steps.decide.outputs.failed }}
         run: |
           case "${CHAIN_STATUS:-missing}" in
             in_progress|ended_clean) ;;
@@ -235,6 +241,10 @@ jobs:
               echo 'Repair link wrote no readable chain_state.json; no next link is dispatched. Dispatch this link again with the same inputs' >&2
               exit 1 ;;
           esac
+          if [ "${FAILED:-0}" != 0 ]; then
+            echo "$FAILED symbol(s) could not be repaired (see the summary); the chain continues without them." >&2
+            exit 1
+          fi
 
   publish:
     needs: repair
@@ -263,7 +273,8 @@ jobs:
           REPORT_SHA: ${{ inputs.report_sha }}
           RETRY: ${{ inputs.retry_aged_out_range }}
         run: |
-          gh workflow run forex-ctrader-repair.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry gh workflow run forex-ctrader-repair.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
             -f broker="$BROKER" -f report_sha="$REPORT_SHA" \
             -f state_run_id="$GITHUB_RUN_ID" -f state_attempt="$GITHUB_RUN_ATTEMPT" \
             -F retry_aged_out_range="$RETRY"

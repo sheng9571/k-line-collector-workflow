@@ -95,7 +95,8 @@ jobs:
         env:
           K_LINE_COLLECTOR_PAT: ${{ secrets.K_LINE_COLLECTOR_PAT }}
         run: |
-          git clone --depth 1 --branch main \
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry git clone --depth 1 --branch main \
             "https://x-access-token:${K_LINE_COLLECTOR_PAT}@github.com/sheng9571/k-line-collector.git" \
             collector
 
@@ -107,7 +108,9 @@ jobs:
           password: ${{ secrets.GHCR_PAT }}
 
       - name: Pull k-line-collector image
-        run: docker pull "$IMAGE"
+        run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
+          retry docker pull "$IMAGE"
 
       - name: Set run anchor
         id: anchor
@@ -331,8 +334,8 @@ jobs:
               lines.append("None.")
           lines += ["", f"### Upload failures in this run ({len(upload_failures)})", ""]
           if upload_failures:
-              lines += ["| broker | symbol |", "|---|---|"]
-              lines += ["| " + cell(it.get("broker")) + " | " + cell(it.get("symbol")) + " |"
+              lines += ["| broker | symbol | reason |", "|---|---|---|"]
+              lines += ["| " + " | ".join(cell(it.get(k)) for k in ("broker", "symbol", "reason")) + " |"
                         for it in upload_failures]
           else:
               lines.append("None.")
@@ -360,8 +363,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHAIN_ID: ${{ steps.anchor.outputs.chain_id }}
         run: |
+          retry() { for wait in 15 60 ''; do "$@" && return; [ -n "$wait" ] || return 1; echo 'Retrying' >&2; sleep "$wait"; done; }
           # force_restart is never forwarded as true: the continuation must restore the chain state.
-          gh workflow run forex-ctrader-backfill.yml \
+          retry gh workflow run forex-ctrader-backfill.yml \
             --ref "$GITHUB_REF_NAME" \
             --field broker="$BROKER" \
             --field symbols="$IN_SYMBOLS" \
